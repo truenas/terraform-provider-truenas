@@ -12,8 +12,8 @@ resource "truenas_s3_config" "s3" {
   log_level = "NOTICE"
 
   # Buckets created through the S3 protocol (CreateBucket, by a key with
-  # manage_buckets = true) get a dataset under this one. There is no
-  # TrueNAS API for buckets.
+  # manage_buckets = true) get a dataset under this one. truenas_s3_bucket
+  # (sharing.s3) is the native way to manage them.
   managed_root_dataset = truenas_dataset.s3.name
 
   default_audit = ["PutObject", "DeleteObject", "CreateBucket", "DeleteBucket"]

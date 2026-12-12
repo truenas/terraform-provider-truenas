@@ -3,12 +3,12 @@
 page_title: "truenas_s3_config Resource - truenas"
 subcategory: "Service Configuration"
 description: |-
-  Manages the TrueNAS S3 service configuration (s3.config / s3.update; TrueNAS 27.0 and later). This is a singleton resource: there is exactly one S3 configuration per TrueNAS system, so it is never created or deleted on TrueNAS; Terraform create/update call s3.update, and Terraform delete only removes the resource from state. Buckets have no TrueNAS API: they are created through the S3 protocol (CreateBucket) by an access key with manage_buckets, under managed_root_dataset. Turn the service on with truenas_service ("s3"). See the "S3 state backend" guide.
+  Manages the TrueNAS S3 service configuration (s3.config / s3.update; TrueNAS 27.0 and later). This is a singleton resource: there is exactly one S3 configuration per TrueNAS system, so it is never created or deleted on TrueNAS; Terraform create/update call s3.update, and Terraform delete only removes the resource from state. Manage buckets with truenas_s3_bucket (sharing.s3), or through the S3 protocol (CreateBucket) by an access key with manage_buckets, under managed_root_dataset. Turn the service on with truenas_service ("s3"). See the "S3 state backend" guide.
 ---
 
 # truenas_s3_config (Resource)
 
-Manages the TrueNAS S3 service configuration (s3.config / s3.update; TrueNAS 27.0 and later). This is a singleton resource: there is exactly one S3 configuration per TrueNAS system, so it is never created or deleted on TrueNAS; Terraform create/update call s3.update, and Terraform delete only removes the resource from state. Buckets have no TrueNAS API: they are created through the S3 protocol (CreateBucket) by an access key with manage_buckets, under managed_root_dataset. Turn the service on with truenas_service ("s3"). See the "S3 state backend" guide.
+Manages the TrueNAS S3 service configuration (s3.config / s3.update; TrueNAS 27.0 and later). This is a singleton resource: there is exactly one S3 configuration per TrueNAS system, so it is never created or deleted on TrueNAS; Terraform create/update call s3.update, and Terraform delete only removes the resource from state. Manage buckets with truenas_s3_bucket (sharing.s3), or through the S3 protocol (CreateBucket) by an access key with manage_buckets, under managed_root_dataset. Turn the service on with truenas_service ("s3"). See the "S3 state backend" guide.
 
 ## Example Usage
 
@@ -27,8 +27,8 @@ resource "truenas_s3_config" "s3" {
   log_level = "NOTICE"
 
   # Buckets created through the S3 protocol (CreateBucket, by a key with
-  # manage_buckets = true) get a dataset under this one. There is no
-  # TrueNAS API for buckets.
+  # manage_buckets = true) get a dataset under this one. truenas_s3_bucket
+  # (sharing.s3) is the native way to manage them.
   managed_root_dataset = truenas_dataset.s3.name
 
   default_audit = ["PutObject", "DeleteObject", "CreateBucket", "DeleteBucket"]

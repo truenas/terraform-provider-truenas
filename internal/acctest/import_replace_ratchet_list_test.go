@@ -52,6 +52,7 @@ var importReplaceReadBack = map[string]string{
 	"truenas_nvmet_port_subsys.port_id":        "nvmet_port_subsys/model.go: port.id",
 	"truenas_nvmet_port_subsys.subsys_id":      "nvmet_port_subsys/model.go: subsys.id",
 	"truenas_replication_task.direction":       "replication/model.go: direction",
+	"truenas_s3_bucket.layout":                 "s3_bucket/model.go responseToModel: layout",
 	"truenas_scrub_task.pool":                  "scrub_task/model.go: pool (pool id)",
 	"truenas_service.name":                     "service/model.go: service",
 	"truenas_smb_share.path":                   "smb/model.go: path",

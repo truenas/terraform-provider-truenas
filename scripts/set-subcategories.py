@@ -111,6 +111,7 @@ SUBCATEGORY = {
     "ftp_config": "Service Configuration",
     "s3_config": "Service Configuration",
     "s3_access_key": "Sharing",
+    "s3_bucket": "Sharing",
     "snmp_config": "Service Configuration",
     "ups_config": "Service Configuration",
     "mail": "Service Configuration",

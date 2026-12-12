@@ -15,7 +15,8 @@ configuration whose state it holds does not have to manage TrueNAS at all.
 
 This guide covers the backend settings that work against TrueNAS, and how to
 set the service and its access keys up with `truenas_s3_config`,
-`truenas_s3_access_key` and `truenas_service`.
+`truenas_s3_access_key` and `truenas_service`, and create buckets with
+`truenas_s3_bucket`.
 
 ## Backend settings
 
@@ -119,24 +120,36 @@ supply your own with the write-only `secret_wo` (plus `secret_wo_version`).
 
 ## Buckets
 
-TrueNAS has no API for buckets. They are created through the S3 protocol
-(`CreateBucket`) by an access key with `manage_buckets = true`, and each gets
-a dataset under `managed_root_dataset`. Create the state bucket with any S3
-client:
+TrueNAS 27.0 exposes buckets through the `sharing.s3` API, so this provider
+manages them directly:
 
-```bash
-AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... \
-  aws --endpoint-url http://truenas.example.com:9000 s3 mb s3://tofu-state
+```hcl
+resource "truenas_s3_bucket" "state" {
+  name    = "tofu-state"
+  dataset = "tank/s3/tofu-state"
+  owner   = truenas_user.svc_state.username
+}
 ```
 
-or, in Terraform, with the `aws` provider pointed at the TrueNAS endpoint
-(`endpoints { s3 = ... }`, `s3_use_path_style = true`, the same `skip_*`
-settings as the backend) and an `aws_s3_bucket`, or with the `minio` provider.
+With `layout = "BUCKET"` (the default) TrueNAS creates the dataset and stores
+objects under its `s3data` directory; omit `dataset` to let TrueNAS pick a
+name under `managed_root_dataset`. With `layout = "DATASET"` an existing
+dataset is exposed read-only through S3. Destroying `truenas_s3_bucket`
+deregisters the bucket but keeps the dataset and every object in it, so delete
+the dataset separately when it is no longer needed.
+
+Buckets can still be created through the S3 protocol (`CreateBucket`) by an
+access key with `manage_buckets = true`, for example with the `aws` or
+`minio` provider; import them into `truenas_s3_bucket` to manage them here.
+The `26-BETA.*` releases (before the line was renamed 27 at RC.1) do not have
+the `sharing.s3` API.
 
 ## Bootstrapping
 
 The configuration that manages the TrueNAS cannot store its own state on
-that TrueNAS before the service exists. Either keep that configuration's
-state elsewhere, or bring the S3 service up by hand (or with a local state),
-then import `truenas_s3_config` (any id, it is a singleton) and the key, and
-migrate the state with `terraform init -migrate-state`.
+that TrueNAS before the service exists. Keep that configuration's state
+elsewhere while it creates the service and the `truenas_s3_bucket`, then
+switch the backend to that bucket and run `terraform init -migrate-state`.
+Alternatively, bring the service up by hand (or with a local state) and
+import `truenas_s3_config` (any id, it is a singleton), the key, and the
+bucket.
