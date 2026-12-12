@@ -7,7 +7,7 @@
 
 ## Executive Summary
 
-The provider implements **85 resources and 87 data sources** (84 resources
+The provider implements **86 resources and 88 data sources** (85 resources
 have a matching data source; three data sources have no corresponding
 resource — `truenas_docker_network` (Docker networks are managed by Docker
 itself, not by TrueNAS's own config surface), `truenas_container_image` (a
@@ -191,6 +191,7 @@ acceptance-test skip; `truenas_lxc_config` and
 | `truenas_smb_share` | `sharing.smb` |
 | `truenas_nfs_config` | `nfs` |
 | `truenas_smb_config` | `smb` (`stateful_failover`/`minimum_protocol`/`search_protocols` writable on TrueNAS 26.0+ only — none of the three exist on `smb.update` below 26.0, confirmed live against a 25.10.3.1 VM and a 25.10.4 HA pair member) |
+| `truenas_s3_bucket` | `sharing.s3` (native S3 buckets: dataset/layout, enabled, owner, grants, permissions model, object ownership, versioning, snapshot versions, multipart ETag, object lock, audit. `dataset`/`layout` are create-only; destroy deregisters the bucket but leaves the dataset and objects. Versioning/object lock/audit are licensed. **TrueNAS 27.0+ only**, confirmed live on 27.0.0; the `26-BETA.*` releases predate the namespace) |
 | `truenas_webshare` | `sharing.webshare` (WebDAV-style web shares: `name`/`path`/`enabled`/`is_home_base`; no `comment` field — confirmed live, rejected as an extra input; **TrueNAS 26.0+ only**, the `sharing.webshare` namespace does not exist on 25.10, confirmed live via `core.get_methods`) |
 | `truenas_webshare_config` | `webshare` (singleton: bind IPs, search indexing, passkey auth mode, allowed AD/LDAP groups; **TrueNAS 26.0+ only**, same version gate as `truenas_webshare`) |
 

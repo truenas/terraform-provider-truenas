@@ -111,6 +111,7 @@ import (
 	"github.com/truenas/terraform-provider-truenas/internal/resources/resilver_config"
 	"github.com/truenas/terraform-provider-truenas/internal/resources/rsync_task"
 	"github.com/truenas/terraform-provider-truenas/internal/resources/s3_access_key"
+	"github.com/truenas/terraform-provider-truenas/internal/resources/s3_bucket"
 	"github.com/truenas/terraform-provider-truenas/internal/resources/s3_config"
 	"github.com/truenas/terraform-provider-truenas/internal/resources/scrub_task"
 	"github.com/truenas/terraform-provider-truenas/internal/resources/service"
@@ -354,6 +355,7 @@ func (p *TrueNASProvider) Resources(_ context.Context) []func() resource.Resourc
 		resilver_config.NewResource,
 		rsync_task.NewResource,
 		s3_access_key.NewResource,
+		s3_bucket.NewResource,
 		s3_config.NewResource,
 		scrub_task.NewResource,
 		service.NewResource,
@@ -450,6 +452,7 @@ func (p *TrueNASProvider) DataSources(_ context.Context) []func() datasource.Dat
 		resilver_config.NewDataSource,
 		rsync_task.NewDataSource,
 		s3_access_key.NewDataSource,
+		s3_bucket.NewDataSource,
 		s3_config.NewDataSource,
 		scrub_task.NewDataSource,
 		service.NewDataSource,

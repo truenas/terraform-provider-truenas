@@ -28,7 +28,7 @@ func resourceSchema() schema.Schema {
 		Description: "Manages the TrueNAS S3 service configuration (s3.config / s3.update; TrueNAS 27.0 and later). " +
 			"This is a singleton resource: there is exactly one S3 configuration per TrueNAS system, so it is never " +
 			"created or deleted on TrueNAS; Terraform create/update call s3.update, and Terraform delete only removes " +
-			"the resource from state. Buckets have no TrueNAS API: they are created through the S3 protocol " +
+			"the resource from state. Manage buckets with truenas_s3_bucket (sharing.s3), or through the S3 protocol " +
 			"(CreateBucket) by an access key with manage_buckets, under managed_root_dataset. Turn the service on with " +
 			"truenas_service (\"s3\"). See the \"S3 state backend\" guide.",
 		Attributes: map[string]schema.Attribute{

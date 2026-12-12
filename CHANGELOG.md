@@ -6,6 +6,22 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+- `truenas_s3_bucket` and its data source (TrueNAS 27.0 and later; the
+  `sharing.s3` API): create, update, import and delete native S3 buckets,
+  with the dataset/layout, enabled state, owner, grants, permissions model,
+  object ownership, versioning, snapshot versions, multipart ETag, object
+  lock and audit settings. `dataset` and `layout` are create-only; the name
+  can be renamed in place. Destroying the resource calls `sharing.s3.delete`,
+  which deregisters the bucket but leaves its dataset and objects in place —
+  delete the dataset separately. Versioning, object lock and audit values
+  need a TrueNAS Connect Plus or Enterprise licence; versioning cannot return
+  to `OFF` and object lock cannot be disabled (both are rejected at plan
+  time). The `26-BETA.*` releases, before the line was renamed 27 at RC.1,
+  do not have the `sharing.s3` namespace. This supersedes the guide's old
+  advice to create buckets only through the S3 protocol with an external
+  provider.
+
 ## [1.9.3] - 2026-11-16
 
 ### Fixed
