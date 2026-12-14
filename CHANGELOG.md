@@ -33,6 +33,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   privilege sets is deprecated and will be removed in TrueNAS 28. Only the
   predefined group roles may be granted").
 
+### Security
+- Built with Go 1.26.12 and golang.org/x/net 0.64.0: closes the net/http
+  advisories govulncheck reported against 1.26.11 (GO-2026-7049, GO-2026-7051
+  and one more stdlib fix) and two in x/net 0.60.0.
+
 ### Fixed
 - **`truenas_privilege` now works with the role restriction in TrueNAS 27.0
   and later.** TrueNAS 27.0 and 28.0 let a privilege grant only the four
