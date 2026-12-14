@@ -6,6 +6,45 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-14
+
+### Added
+- `truenas_s3_bucket` resource and data source (TrueNAS 27.0 and later; the
+  `sharing.s3` API): S3 buckets on ZFS datasets. The default `BUCKET` layout
+  has TrueNAS create the dataset (or, with no `dataset` set, one under the
+  service's `managed_root_dataset`); the `DATASET` layout serves an existing
+  dataset read-only. Covers owner, grants (access levels, or on 28.0 a list
+  of S3 actions), permissions model, object ownership, multipart ETag mode,
+  snapshot versions, and the licensed versioning, object lock and per-bucket
+  audit settings. Destroying the resource deregisters the bucket and leaves
+  the dataset and its objects in place; `recover_existing = true` registers
+  such a dataset again (`sharing.s3.recover`). One-way settings are guarded
+  at plan time: `object_lock` cannot go back to `false`, and `versioning`
+  cannot return to `OFF` unless `force_disable_versioning = true` accepts the
+  loss of every stored object version. See the "S3 state backend" and "Data
+  Safety" guides.
+
+### Changed
+- `truenas_s3_config` and the "S3 state backend" guide no longer say buckets
+  have no TrueNAS API; they point at `truenas_s3_bucket`.
+- The "S3 state backend" guide and the `truenas_s3_access_key` example grant
+  the predefined `SHARING_ADMIN` role instead of `SHARING_S3_WRITE`: TrueNAS
+  27.0 and later refuse fine-grained roles in a privilege ("Using custom
+  privilege sets is deprecated and will be removed in TrueNAS 28. Only the
+  predefined group roles may be granted").
+
+### Fixed
+- **`truenas_privilege` now works with the role restriction in TrueNAS 27.0
+  and later.** TrueNAS 27.0 and 28.0 let a privilege grant only the four
+  predefined group roles (`FULL_ADMIN`, `READONLY_ADMIN`, `SHARING_ADMIN`,
+  `REPLICATION_ADMIN`) and reject the fine-grained roles (`SHARING_READ`,
+  `SHARING_S3_WRITE`, …) that 25.10 still accepts. On a 27.0 or later server the provider now
+  checks the configured roles against the server's `privilege.roles` catalog
+  before calling the API and reports which roles are not accepted and which
+  predefined roles are, instead of the API's generic `roles.0` error. The
+  `roles` description, the example and the acceptance test no longer use
+  fine-grained roles.
+
 ## [1.9.3] - 2026-11-16
 
 ### Fixed

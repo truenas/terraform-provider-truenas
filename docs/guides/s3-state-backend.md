@@ -14,8 +14,9 @@ Terraform and OpenTofu: a TrueNAS you run can hold your state, and the
 configuration whose state it holds does not have to manage TrueNAS at all.
 
 This guide covers the backend settings that work against TrueNAS, and how to
-set the service and its access keys up with `truenas_s3_config`,
-`truenas_s3_access_key` and `truenas_service`.
+set the service, its access keys and the state bucket up with
+`truenas_s3_config`, `truenas_s3_access_key`, `truenas_s3_bucket` and
+`truenas_service`.
 
 ## Backend settings
 
@@ -72,8 +73,10 @@ resource "truenas_service" "s3" {
   running = true
 }
 
-# The key's owner must be a local user whose group holds the SHARING_S3_WRITE
-# role for manage_buckets to be allowed.
+# The key's owner must be a local user whose group holds an S3-write role for
+# manage_buckets to be allowed. SHARING_ADMIN is one of the predefined roles
+# (FULL_ADMIN, READONLY_ADMIN, SHARING_ADMIN, REPLICATION_ADMIN); TrueNAS 27.0
+# and later refuse fine-grained roles such as SHARING_S3_WRITE in a privilege.
 resource "truenas_group" "s3admins" {
   name = "s3admins"
 }
@@ -81,7 +84,7 @@ resource "truenas_group" "s3admins" {
 resource "truenas_privilege" "s3admins" {
   name         = "s3admins"
   local_groups = [truenas_group.s3admins.gid]
-  roles        = ["SHARING_S3_WRITE"]
+  roles        = ["SHARING_ADMIN"]
   web_shell    = false
 }
 
@@ -119,19 +122,28 @@ supply your own with the write-only `secret_wo` (plus `secret_wo_version`).
 
 ## Buckets
 
-TrueNAS has no API for buckets. They are created through the S3 protocol
-(`CreateBucket`) by an access key with `manage_buckets = true`, and each gets
-a dataset under `managed_root_dataset`. Create the state bucket with any S3
-client:
+`truenas_s3_bucket` manages a bucket through the TrueNAS API (`sharing.s3`).
+TrueNAS creates the bucket's dataset, which must not exist yet; leave
+`dataset` out to have it created under `managed_root_dataset`:
 
-```bash
-AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... \
-  aws --endpoint-url http://truenas.example.com:9000 s3 mb s3://tofu-state
+```hcl
+resource "truenas_s3_bucket" "state" {
+  name  = "tofu-state"
+  owner = truenas_user.svc_state.username
+
+  depends_on = [truenas_s3_config.s3]
+}
 ```
 
-or, in Terraform, with the `aws` provider pointed at the TrueNAS endpoint
-(`endpoints { s3 = ... }`, `s3_use_path_style = true`, the same `skip_*`
-settings as the backend) and an `aws_s3_bucket`, or with the `minio` provider.
+The owner bypasses the bucket's grants, so the state key's user needs no
+grant of its own. Destroying the resource deregisters the bucket and leaves
+the dataset and the state files in place; a new `truenas_s3_bucket` with
+`recover_existing = true` registers them again.
+
+Buckets can also be created through the S3 protocol (`CreateBucket`) by an
+access key with `manage_buckets = true`; each gets a dataset under
+`managed_root_dataset`, and can be brought under Terraform afterwards with
+`terraform import`.
 
 ## Bootstrapping
 

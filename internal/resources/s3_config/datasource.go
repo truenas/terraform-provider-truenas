@@ -55,7 +55,7 @@ func (d *S3ConfigDataSource) Schema(_ context.Context, _ datasource.SchemaReques
 					"access":         dschema.StringAttribute{Computed: true, Description: "READONLY, WRITEONLY, READWRITE or DENY."},
 				}},
 			},
-			"managed_root_dataset": dschema.StringAttribute{Computed: true, Description: "Dataset under which S3-created buckets get their datasets; null when buckets cannot be created through S3."},
+			"managed_root_dataset": dschema.StringAttribute{Computed: true, Description: "Dataset under which buckets created without a dataset of their own (through S3, or a truenas_s3_bucket with no dataset) get theirs; null when buckets cannot be created through S3."},
 		},
 	}
 }

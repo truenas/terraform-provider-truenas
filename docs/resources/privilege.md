@@ -16,8 +16,10 @@ Manages a privilege on TrueNAS: a named bundle of roles granted to the members o
 resource "truenas_privilege" "backup_operators" {
   name         = "Backup Operators"
   local_groups = [1000] # GIDs of local groups
-  roles        = ["READONLY_ADMIN", "SHARING_READ"]
-  web_shell    = false
+  # TrueNAS 27.0+ accepts only the predefined group roles:
+  # FULL_ADMIN, READONLY_ADMIN, SHARING_ADMIN, REPLICATION_ADMIN.
+  roles     = ["READONLY_ADMIN", "REPLICATION_ADMIN"]
+  web_shell = false
 }
 ```
 
@@ -33,7 +35,7 @@ resource "truenas_privilege" "backup_operators" {
 
 - `ds_groups` (List of Number) GIDs of directory-service groups whose members gain this privilege. Defaults to an empty list.
 - `local_groups` (List of Number) GIDs of local groups whose members gain this privilege. Defaults to an empty list.
-- `roles` (List of String) Role names included in this privilege (see TrueNAS's privilege.roles API method for the full list it supports). Defaults to an empty list.
+- `roles` (List of String) Role names included in this privilege. On TrueNAS 27.0 and later only the predefined group roles may be granted (FULL_ADMIN, READONLY_ADMIN, SHARING_ADMIN, REPLICATION_ADMIN); the provider refuses any other role on those releases before calling the API. TrueNAS 25.10 still accepts the fine-grained roles listed by the privilege.roles API method (for example SHARING_READ), but these are deprecated and a configuration using them will fail after an upgrade to 27.0. Defaults to an empty list.
 
 ### Read-Only
 

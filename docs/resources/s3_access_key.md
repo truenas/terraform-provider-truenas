@@ -17,7 +17,7 @@ Manages a TrueNAS S3 access key (s3.accesskey; TrueNAS 27.0 and later): an acces
 # create response, as the Sensitive `secret` attribute; it is never read back.
 resource "truenas_s3_access_key" "ci" {
   name           = "ci-state"
-  username       = "svc_terraform" # a local user whose group holds SHARING_S3_WRITE
+  username       = "svc_terraform" # a local user whose group holds an S3-write role (SHARING_ADMIN)
   manage_buckets = true            # may create buckets through the S3 protocol
   expires_at     = "2030-01-01T00:00:00Z"
 }

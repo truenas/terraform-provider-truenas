@@ -27,8 +27,12 @@ func s3Check(t *testing.T) {
 	}
 }
 
-// fixture is a local user whose group holds SHARING_S3_WRITE (needed for
-// manage_buckets) plus the key under test.
+// fixture is a local user whose group holds SHARING_ADMIN (manage_buckets
+// needs an S3-write role on the account; SHARING_ADMIN is one of the four
+// predefined roles, the only ones privilege.create grants on TrueNAS 27.0
+// and later: "Using custom privilege sets is deprecated and will be removed
+// in TrueNAS 28. Only the predefined group roles may be granted", seen live
+// on 27.0.0 and 28.0 MASTER 20261213) plus the key under test.
 func fixture(user, group, keyName string, enabled, manageBuckets bool, expires, extra string) string {
 	return acctest.ProviderConfig() + fmt.Sprintf(`
 resource "truenas_group" "g" {
@@ -37,7 +41,7 @@ resource "truenas_group" "g" {
 resource "truenas_privilege" "p" {
   name         = %[2]q
   local_groups = [truenas_group.g.gid]
-  roles        = ["SHARING_S3_WRITE"]
+  roles        = ["SHARING_ADMIN"]
   web_shell    = false
 }
 resource "truenas_user" "u" {

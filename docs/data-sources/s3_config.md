@@ -24,7 +24,7 @@ Reads the TrueNAS S3 service configuration (s3.config; TrueNAS 27.0 and later). 
 - `id` (String) Fixed identifier for this singleton: always "s3_config".
 - `listeners` (Attributes List) Where the S3 service listens. (see [below for nested schema](#nestedatt--listeners))
 - `log_level` (String) Least serious log record kept.
-- `managed_root_dataset` (String) Dataset under which S3-created buckets get their datasets; null when buckets cannot be created through S3.
+- `managed_root_dataset` (String) Dataset under which buckets created without a dataset of their own (through S3, or a truenas_s3_bucket with no dataset) get theirs; null when buckets cannot be created through S3.
 - `region` (String) Region name echoed to clients.
 - `servers` (Number) Reactor threads serving the listen addresses.
 

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -17,7 +18,11 @@ import (
 // TestAccPrivilege_basic creates a truenas_group fixture and a privilege
 // referencing its gid via local_groups, checks attributes, adds a role in
 // place, imports the privilege by its numeric id, and verifies destruction
-// of both the privilege and the group fixture. CheckDestroy only ever
+// of both the privilege and the group fixture. The roles it applies are the
+// predefined group roles every supported release accepts; a fine-grained
+// role (SHARING_READ) is applied only below 27.0, where it is still valid,
+// and on 27.0+ the same configuration must fail with the provider's own
+// diagnostic naming the predefined roles. CheckDestroy only ever
 // queries by this test's own randomized name — it never touches the
 // server's builtin privileges (Local Administrator, Read-Only
 // Administrator, Sharing Administrator).
@@ -46,15 +51,17 @@ func TestAccPrivilege_basic(t *testing.T) {
 					resource.TestCheckResourceAttr("truenas_privilege.test", "web_shell", "false"),
 				),
 			},
-			// Update in place: add SHARING_READ to roles.
+			// Update in place: add SHARING_ADMIN to roles. Both are
+			// predefined group roles, accepted on every supported release.
 			{
-				Config: acctest.ProviderConfig() + testAccPrivilegeConfig(groupName, privName, `["READONLY_ADMIN", "SHARING_READ"]`),
+				Config: acctest.ProviderConfig() + testAccPrivilegeConfig(groupName, privName, `["READONLY_ADMIN", "SHARING_ADMIN"]`),
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("truenas_privilege.test", "roles.#", "2"),
 					resource.TestCheckResourceAttr("truenas_privilege.test", "roles.0", "READONLY_ADMIN"),
-					resource.TestCheckResourceAttr("truenas_privilege.test", "roles.1", "SHARING_READ"),
+					resource.TestCheckResourceAttr("truenas_privilege.test", "roles.1", "SHARING_ADMIN"),
 				),
 			},
+			testAccPrivilegeFineGrainedStep(t, groupName, privName),
 			// Import by the privilege's numeric id.
 			{
 				ResourceName:      "truenas_privilege.test",
@@ -63,6 +70,32 @@ func TestAccPrivilege_basic(t *testing.T) {
 			},
 		},
 	})
+}
+
+// testAccPrivilegeFineGrainedStep applies a fine-grained role. Below 27.0
+// the server accepts it and the step checks the round-trip; on 27.0+ the
+// provider must refuse it before the API with a diagnostic that names the
+// offending role and the predefined roles the server accepts. An
+// ExpectError step leaves the state as the previous step set it, so the
+// import step that follows verifies the predefined-roles privilege. The
+// pattern uses \s+ between words because Terraform re-wraps diagnostics
+// to the terminal width, so any space may become a line break.
+func testAccPrivilegeFineGrainedStep(t *testing.T, groupName, privName string) resource.TestStep {
+	config := acctest.ProviderConfig() + testAccPrivilegeConfig(groupName, privName, `["READONLY_ADMIN", "SHARING_READ"]`)
+	if acctest.ServerVersionAtLeast(t, 27, 0) {
+		return resource.TestStep{
+			Config:      config,
+			ExpectError: regexp.MustCompile(`(?s)Fine-grained\s+roles\s+are\s+not\s+supported\s+on\s+TrueNAS\s+27\.0.*READONLY_ADMIN.*Not\s+accepted:\s+SHARING_READ`),
+		}
+	}
+	return resource.TestStep{
+		Config: config,
+		Check: resource.ComposeTestCheckFunc(
+			resource.TestCheckResourceAttr("truenas_privilege.test", "roles.#", "2"),
+			resource.TestCheckResourceAttr("truenas_privilege.test", "roles.0", "READONLY_ADMIN"),
+			resource.TestCheckResourceAttr("truenas_privilege.test", "roles.1", "SHARING_READ"),
+		),
+	}
 }
 
 func testAccPrivilegeConfig(groupName, privName, rolesHCL string) string {

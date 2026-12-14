@@ -6,7 +6,8 @@ package privilege_test
 // Adversarial bug-hunt test: set every API-accepted privilege attribute that
 // is valid on a box without a joined directory service (name, a local group
 // via local_groups, multiple roles, web_shell on), apply, assert an empty
-// re-plan, then import. ds_groups is intentionally omitted: it references
+// re-plan, then import. Roles are predefined group roles only: 27.0+
+// rejects fine-grained roles (see roles.go). ds_groups is intentionally omitted: it references
 // directory-service group GIDs that do not exist on a standalone lab box, so
 // setting it would be rejected rather than exercise a round-trip.
 
@@ -56,7 +57,7 @@ resource "truenas_group" "fixture" {
 resource "truenas_privilege" "test" {
   name         = %q
   local_groups = [truenas_group.fixture.gid]
-  roles        = ["READONLY_ADMIN", "SHARING_READ"]
+  roles        = ["READONLY_ADMIN", "SHARING_ADMIN"]
   web_shell    = true
 }
 `, groupName, privName)

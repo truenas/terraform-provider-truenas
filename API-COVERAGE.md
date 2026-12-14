@@ -193,6 +193,8 @@ acceptance-test skip; `truenas_lxc_config` and
 | `truenas_smb_config` | `smb` (`stateful_failover`/`minimum_protocol`/`search_protocols` writable on TrueNAS 26.0+ only — none of the three exist on `smb.update` below 26.0, confirmed live against a 25.10.3.1 VM and a 25.10.4 HA pair member) |
 | `truenas_webshare` | `sharing.webshare` (WebDAV-style web shares: `name`/`path`/`enabled`/`is_home_base`; no `comment` field — confirmed live, rejected as an extra input; **TrueNAS 26.0+ only**, the `sharing.webshare` namespace does not exist on 25.10, confirmed live via `core.get_methods`) |
 | `truenas_webshare_config` | `webshare` (singleton: bind IPs, search indexing, passkey auth mode, allowed AD/LDAP groups; **TrueNAS 26.0+ only**, same version gate as `truenas_webshare`) |
+| `truenas_s3_bucket` | `sharing.s3` (S3 buckets on ZFS datasets: BUCKET and DATASET layouts, grants, permissions model, object ownership, versioning, object lock, snapshot versions, audit; `sharing.s3.recover` behind `recover_existing`, `sharing.s3.force_disable_versioning` behind `force_disable_versioning`; **TrueNAS 27.0+ only**; versioning, object lock and audit are licensed features, confirmed refused on unlicensed 27.0 and 28.0 lab boxes) |
+| `truenas_s3_access_key` | `s3.accesskey` (**TrueNAS 27.0+ only**) |
 
 ### Block storage — iSCSI
 
@@ -296,6 +298,7 @@ acceptance-test skip; `truenas_lxc_config` and
 | `truenas_snmp_config` | `snmp` |
 | `truenas_ups_config` | `ups` |
 | `truenas_mail` | `mail` |
+| `truenas_s3_config` | `s3` (singleton; **TrueNAS 27.0+ only**) |
 
 ### Alerts
 

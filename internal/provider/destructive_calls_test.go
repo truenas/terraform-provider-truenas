@@ -30,27 +30,28 @@ import (
 // destructiveMethods are API methods whose success removes data or a data
 // container. Keyed by the literal the provider passes to Call/CallJob.
 var destructiveMethods = map[string]bool{
-	"pool.export":              true, // with destroy=true erases the pool
-	"pool.dataset.delete":      true,
-	"pool.dataset.rename":      true, // no server-side safety checks; breaks dependants
-	"pool.snapshot.delete":     true,
-	"zfs.snapshot.delete":      true,
-	"pool.snapshot.rename":     true,
-	"pool.snapshot.rollback":   true,
-	"zfs.resource.destroy":     true,
-	"iscsi.extent.delete":      true, // remove=true deletes the backing file
-	"nvmet.namespace.delete":   true, // remove=true deletes the backing file
-	"vm.delete":                true, // zvols=true deletes the disks
-	"vm.device.delete":         true, // zvol/raw_file=true delete the backing storage
-	"app.delete":               true, // remove_ix_volumes=true deletes app data
-	"container.delete":         true, // takes the container's root filesystem with it
-	"boot.environment.destroy": true,
-	"disk.wipe":                true,
-	"disk.format":              true,
-	"pool.remove":              true,
-	"filesystem.setacl":        true, // recursive rewrites permissions on whole trees
-	"filesystem.setperm":       true,
-	"filesystem.chown":         true,
+	"pool.export":                         true, // with destroy=true erases the pool
+	"pool.dataset.delete":                 true,
+	"sharing.s3.force_disable_versioning": true, // destroys every stored object version of the bucket
+	"pool.dataset.rename":                 true, // no server-side safety checks; breaks dependants
+	"pool.snapshot.delete":                true,
+	"zfs.snapshot.delete":                 true,
+	"pool.snapshot.rename":                true,
+	"pool.snapshot.rollback":              true,
+	"zfs.resource.destroy":                true,
+	"iscsi.extent.delete":                 true, // remove=true deletes the backing file
+	"nvmet.namespace.delete":              true, // remove=true deletes the backing file
+	"vm.delete":                           true, // zvols=true deletes the disks
+	"vm.device.delete":                    true, // zvol/raw_file=true delete the backing storage
+	"app.delete":                          true, // remove_ix_volumes=true deletes app data
+	"container.delete":                    true, // takes the container's root filesystem with it
+	"boot.environment.destroy":            true,
+	"disk.wipe":                           true,
+	"disk.format":                         true,
+	"pool.remove":                         true,
+	"filesystem.setacl":                   true, // recursive rewrites permissions on whole trees
+	"filesystem.setperm":                  true,
+	"filesystem.chown":                    true,
 }
 
 // destructiveOptions are option keys that make an otherwise benign call
@@ -69,6 +70,7 @@ var destructiveOptions = map[string]bool{
 // destructiveCallSites: "<package dir>.<enclosing function>" -> why it is safe.
 // The function must contain, or be called only after, the guard named here.
 var destructiveCallSites = map[string]string{
+	"s3_bucket.(*S3BucketResource).forceDisableVersioning":           "called only from Update when versioning goes ENABLED/SUSPENDED -> OFF, which ModifyPlan refuses unless force_disable_versioning = true (Update checks the flag again)",
 	"dataset.DeleteDataset":                                          "the only pool.dataset.delete call; recursive only when force_destroy, else refused while children/snapshots/contents exist (NonEmptyContents, ZvolHoldsData in the resources' Delete)",
 	"dataset.Rename":                                                 "pool.dataset.rename with force (the API refuses every rename without it) and recursive=false; the only caller is dataset.PerformRename, which runs RenameBlockers first unless allow_rename_in_use",
 	"pool.(*PoolResource).Delete":                                    "pool.export destroy=true only after poolContents is empty or force_destroy = true",

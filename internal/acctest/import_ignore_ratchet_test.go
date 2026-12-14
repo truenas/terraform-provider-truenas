@@ -100,6 +100,8 @@ var importIgnoreJustified = map[string]string{
 	"truenas_tunable.update_initramfs":                             "create: an apply-time flag, not a stored property (hence the F5 state upgrader)",
 	"truenas_dataset.force_destroy":                                "create: provider-only delete guard, never read from the server",
 	"truenas_zvol.force_destroy":                                   "create: provider-only delete guard, never read from the server",
+	"truenas_s3_bucket.force_disable_versioning":                   "create: provider-only guard for the destructive versioning OFF path, never read from the server",
+	"truenas_s3_bucket.recover_existing":                           "create: provider-only create-time switch (sharing.s3.recover instead of create), never read from the server",
 	"truenas_cloudsync_task.attributes":                            "server: provider attributes blob expanded with every rclone key server-side; the plan compares it as an equivalent subset",
 	"truenas_audit_config.space":                                   "server: Computed-only live dataset space accounting, changes on its own",
 	"truenas_audit_config.enabled_services":                        "server: Computed-only summary driven by other resources' audit settings",

@@ -50,8 +50,12 @@ func resourceSchema() schema.Schema {
 				Optional:    true,
 				Computed:    true,
 				ElementType: types.StringType,
-				Description: "Role names included in this privilege (see TrueNAS's privilege.roles API method for " +
-					"the full list it supports). Defaults to an empty list.",
+				Description: "Role names included in this privilege. On TrueNAS 27.0 and later only the predefined " +
+					"group roles may be granted (FULL_ADMIN, READONLY_ADMIN, SHARING_ADMIN, REPLICATION_ADMIN); the " +
+					"provider refuses any other role on those releases before calling the API. TrueNAS 25.10 still " +
+					"accepts the fine-grained roles listed by the privilege.roles API method (for example " +
+					"SHARING_READ), but these are deprecated and a configuration using them will fail after an upgrade " +
+					"to 27.0. Defaults to an empty list.",
 				PlanModifiers: []planmodifier.List{
 					listplanmodifier.UseStateForUnknown(),
 				},

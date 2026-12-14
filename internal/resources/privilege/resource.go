@@ -63,6 +63,10 @@ func (r *PrivilegeResource) Create(ctx context.Context, req resource.CreateReque
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	r.checkRolesForRelease(ctx, payload["roles"].([]string), &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 
 	raw, err := r.client.Call(ctx, "privilege.create", payload)
 	if err != nil {
@@ -130,6 +134,10 @@ func (r *PrivilegeResource) Update(ctx context.Context, req resource.UpdateReque
 
 	payload, diags := plan.apiPayload(ctx)
 	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	r.checkRolesForRelease(ctx, payload["roles"].([]string), &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}

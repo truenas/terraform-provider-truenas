@@ -32,6 +32,9 @@ a new destructive API call appears anywhere else.
 | `terraform destroy` of a `truenas_vm` | Keeps the VM's zvols (`zvols = false`) | none: destroy the zvols as their own resources |
 | `terraform destroy` of a `truenas_vm_device` | Keeps backing zvols and raw files | none |
 | `terraform destroy` of a `truenas_iscsi_extent` / `truenas_nvmet_namespace` | Keeps the backing file or zvol | none |
+| `terraform destroy` of a `truenas_s3_bucket`, or removing it from the configuration | Deregisters the bucket only: the dataset and every object stay on TrueNAS (`sharing.s3.delete` never touches data). A `truenas_s3_bucket` with `recover_existing = true` registers them again | none: destroy the dataset as its own resource |
+| `truenas_s3_bucket` `versioning` from `ENABLED` or `SUSPENDED` back to `OFF` | Refused at plan time: the only way back (`sharing.s3.force_disable_versioning`) destroys every stored object version and delete marker | `force_disable_versioning = true` |
+| `truenas_s3_bucket` `object_lock` from `true` to `false` | Refused at plan time; the lock is latched on the dataset and TrueNAS has no way back | none |
 | `terraform destroy` of a `truenas_app` | Keeps the app's ix-volumes (`remove_ix_volumes = false`); removes images | none |
 | `terraform destroy` of a `truenas_container` | The container's own root filesystem goes with it, like a VM's definition; disks attached from datasets are not touched | n/a |
 | `terraform destroy` of a `truenas_boot_environment` | Refused for the active or activated environment | none |

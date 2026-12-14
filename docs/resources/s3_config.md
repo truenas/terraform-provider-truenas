@@ -3,12 +3,12 @@
 page_title: "truenas_s3_config Resource - truenas"
 subcategory: "Service Configuration"
 description: |-
-  Manages the TrueNAS S3 service configuration (s3.config / s3.update; TrueNAS 27.0 and later). This is a singleton resource: there is exactly one S3 configuration per TrueNAS system, so it is never created or deleted on TrueNAS; Terraform create/update call s3.update, and Terraform delete only removes the resource from state. Buckets have no TrueNAS API: they are created through the S3 protocol (CreateBucket) by an access key with manage_buckets, under managed_root_dataset. Turn the service on with truenas_service ("s3"). See the "S3 state backend" guide.
+  Manages the TrueNAS S3 service configuration (s3.config / s3.update; TrueNAS 27.0 and later). This is a singleton resource: there is exactly one S3 configuration per TrueNAS system, so it is never created or deleted on TrueNAS; Terraform create/update call s3.update, and Terraform delete only removes the resource from state. Buckets are managed with truenas_s3_bucket, or created through the S3 protocol (CreateBucket) by an access key with manage_buckets, under managed_root_dataset. Turn the service on with truenas_service ("s3"). See the "S3 state backend" guide.
 ---
 
 # truenas_s3_config (Resource)
 
-Manages the TrueNAS S3 service configuration (s3.config / s3.update; TrueNAS 27.0 and later). This is a singleton resource: there is exactly one S3 configuration per TrueNAS system, so it is never created or deleted on TrueNAS; Terraform create/update call s3.update, and Terraform delete only removes the resource from state. Buckets have no TrueNAS API: they are created through the S3 protocol (CreateBucket) by an access key with manage_buckets, under managed_root_dataset. Turn the service on with truenas_service ("s3"). See the "S3 state backend" guide.
+Manages the TrueNAS S3 service configuration (s3.config / s3.update; TrueNAS 27.0 and later). This is a singleton resource: there is exactly one S3 configuration per TrueNAS system, so it is never created or deleted on TrueNAS; Terraform create/update call s3.update, and Terraform delete only removes the resource from state. Buckets are managed with truenas_s3_bucket, or created through the S3 protocol (CreateBucket) by an access key with manage_buckets, under managed_root_dataset. Turn the service on with truenas_service ("s3"). See the "S3 state backend" guide.
 
 ## Example Usage
 
@@ -27,8 +27,8 @@ resource "truenas_s3_config" "s3" {
   log_level = "NOTICE"
 
   # Buckets created through the S3 protocol (CreateBucket, by a key with
-  # manage_buckets = true) get a dataset under this one. There is no
-  # TrueNAS API for buckets.
+  # manage_buckets = true), and truenas_s3_bucket resources that set no
+  # dataset, get a dataset under this one.
   managed_root_dataset = truenas_dataset.s3.name
 
   default_audit = ["PutObject", "DeleteObject", "CreateBucket", "DeleteBucket"]
@@ -53,7 +53,7 @@ resource "truenas_service" "s3" {
 - `global_grants` (Attributes List) Grants that apply to every bucket; the list replaces the current one. (see [below for nested schema](#nestedatt--global_grants))
 - `listeners` (Attributes List) Where the S3 service listens, at most eight entries. An empty list listens on every address on port 9000 in plaintext. Changing it restarts the service. (see [below for nested schema](#nestedatt--listeners))
 - `log_level` (String) Least serious log record the S3 service keeps: ERROR, WARNING, NOTICE, INFO (one record per request) or DEBUG.
-- `managed_root_dataset` (String) Dataset under which buckets created through the S3 protocol get their datasets, e.g. tank/s3. Null (or empty) means buckets cannot be created through S3.
+- `managed_root_dataset` (String) Dataset under which buckets created without a dataset of their own get theirs, e.g. tank/s3: buckets created through the S3 protocol, and a truenas_s3_bucket that sets no dataset. Null (or empty) means buckets cannot be created through S3 and a truenas_s3_bucket must name its dataset.
 - `region` (String) Region name echoed to clients, us-east-1 shaped (lowercase letters, digits, hyphens; at most 63). Empty accepts whatever a client sends.
 - `servers` (Number) Reactor threads serving the listen addresses (1-12).
 
