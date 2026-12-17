@@ -6,6 +6,67 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-17
+
+### Added
+- `truenas_failover_become_passive` lifecycle action (Terraform 1.14 and
+  later): a controlled failover of a TrueNAS Enterprise HA pair. It checks
+  that failover is licensed, that the connected controller is MASTER and that
+  failover is enabled with no disabled reasons, calls
+  `failover.become_passive` (TrueNAS reboots the active controller to hand
+  over), then waits for the other controller to become MASTER and settle and,
+  with `wait_for_peer = true` (the default), for the rebooted controller to
+  report BACKUP again. `timeout` bounds the wait (default 900 seconds).
+
+### Changed
+- The release workflow runs only in the public repository; a release tag
+  pushed to the private mirror no longer starts a job that fails at the
+  signing-key import.
+- The release workflow imports the signing key with the repository's own
+  `scripts/ci-import-gpg.sh` (import, preset the passphrase in gpg-agent,
+  verify a test signature) instead of the third-party
+  `crazy-max/ghaction-import-gpg` action, so the one CI job that handles the
+  key runs only code from this repository.
+
+### Fixed
+- **`truenas_smb_config` and `truenas_smb_share` work on TrueNAS 28.0 builds
+  that removed `aapl_extensions`, `multichannel` and the share option
+  `streams`.** The 28.0 daily builds (MASTER 20261213) no longer accept
+  `aapl_extensions` or `multichannel` on `smb.update` ("Extra inputs are not
+  permitted") and no longer carry `streams` in any share purpose's options,
+  which made every `truenas_smb_config` apply fail and every
+  `truenas_smb_share` plan `options.streams = false` after apply. The provider now reads the server's own method schema
+  (`core.get_methods`, cached per run) and leaves a removed field out of the
+  payload; both read back unset there. Configuring a removed field is an
+  apply-time error naming it. Older releases are unchanged.
+- **`truenas_user` no longer drops server-added group memberships on
+  update** ([#78](https://github.com/truenas/terraform-provider-truenas/issues/78)).
+  TrueNAS adds `builtin_users` to an SMB user by itself; the provider keeps
+  such memberships out of `groups` so they do not show as drift, but
+  `user.update` replaces the whole list, so any change to `groups` sent only
+  the configured ids and the user silently lost `builtin_users` (and with it
+  SMB access granted through that group). The memberships filtered out on
+  read, including after an import, are now remembered and merged back into
+  every update. To remove one through Terraform, list its id in `groups`,
+  apply, then take it out.
+- **`truenas_smb_share`: a non-LEGACY share no longer reads its flat legacy
+  attributes back as `false` / `0` / `""` / `[]`**
+  ([#72](https://github.com/truenas/terraform-provider-truenas/issues/72)).
+  `terraform plan -generate-config-out` wrote those values into the generated
+  block for an imported `DEFAULT_SHARE`, and the provider's own validation then
+  refused them as LEGACY_SHARE-only. `recyclebin`, `guestok`, `acl`,
+  `durablehandle`, `streams`, `timemachine`, `timemachine_quota`, `home`,
+  `vuid`, `hostsallow` and `hostsdeny` now read back unset for every purpose
+  other than `LEGACY_SHARE`, so the generated configuration applies as is.
+- `truenas_s3_bucket`: removing `audit` or `audit_overflow` from the
+  configuration now sends null, so the bucket goes back to inheriting the
+  service's `default_audit` / `default_audit_overflow`; before, nothing was
+  sent and the old per-bucket setting stayed in force. Found by the new
+  licensed-feature round-trip tests (`TestHuntS3Bucket_*`), run on an X10 HA
+  pair licensed for S3_VERSIONING and S3_AUDIT: every audit action, `["ALL"]`,
+  an empty list, every versioning transition including the forced return to
+  `OFF`, snapshot versions, and both object-lock retention modes.
+
 ## [1.10.0] - 2026-12-14
 
 ### Added

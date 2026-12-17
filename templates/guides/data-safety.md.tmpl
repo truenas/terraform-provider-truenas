@@ -39,6 +39,7 @@ a new destructive API call appears anywhere else.
 | `terraform destroy` of a `truenas_container` | The container's own root filesystem goes with it, like a VM's definition; disks attached from datasets are not touched | n/a |
 | `terraform destroy` of a `truenas_boot_environment` | Refused for the active or activated environment | none |
 | Actions `truenas_dataset_rename`, `truenas_snapshot_rename`, `truenas_snapshot_rollback` | Run only when invoked; `snapshot_rollback` discards everything written after the snapshot and says so | the invocation itself; `force` is passed through from the action's configuration |
+| Action `truenas_failover_become_passive` | Runs only when invoked. Refused unless failover is licensed, the connected node is MASTER, failover is not administratively disabled and `failover.disabled.reasons` is empty. The active controller reboots (that is how TrueNAS hands over) and every service on the pair is interrupted until the standby has imported the pools; no data is written or removed | the invocation itself |
 
 ## What the guards cannot do
 

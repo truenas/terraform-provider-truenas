@@ -182,6 +182,11 @@ type Client struct {
 	jobMethodsMu sync.Mutex
 	jobMethods   map[string]map[string]bool
 
+	// acceptsMu guards methodAccepts: service -> method -> accepts schema,
+	// from core.get_methods (see MethodAcceptsField).
+	acceptsMu     sync.Mutex
+	methodAccepts map[string]map[string]json.RawMessage
+
 	seq atomic.Uint64
 
 	// versionMu guards version, fetched lazily by ServerVersion.

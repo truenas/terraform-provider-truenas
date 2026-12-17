@@ -42,14 +42,19 @@ func expectEmptyPlan() resource.ConfigPlanChecks {
 func TestAccSMBShare_flatAttrUpdate(t *testing.T) {
 	ds := fmt.Sprintf("%s/%s", acctest.TestPool(), acctest.RandName("tffix"))
 	name := acctest.RandName("tffix")
-	c1 := smbShareConfig(ds, name, `
+	// streams is set only where the server still has the option (TrueNAS
+	// 28.0 removed it); written out here, not through streamsLine, so the
+	// attribute-coverage audit sees it exercised in a file with the resource.
+	streamsOn, streamsOff := "", ""
+	if shareHasOption(t, "streams") {
+		streamsOn, streamsOff = "  streams = true\n", "  streams = false\n"
+	}
+	c1 := smbShareConfig(ds, name, streamsOn+`
   guestok    = false
-  streams    = true
   hostsallow = ["10.0.0.0/8"]
 `)
-	c2 := smbShareConfig(ds, name, `
+	c2 := smbShareConfig(ds, name, streamsOff+`
   guestok    = true
-  streams    = false
   hostsallow = ["192.168.0.0/16"]
 `)
 	resource.Test(t, resource.TestCase{
@@ -62,7 +67,7 @@ func TestAccSMBShare_flatAttrUpdate(t *testing.T) {
 				Config: c2,
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("truenas_smb_share.test", "guestok", "true"),
-					resource.TestCheckResourceAttr("truenas_smb_share.test", "streams", "false"),
+					checkStreams(t, "truenas_smb_share.test", "false"),
 					resource.TestCheckResourceAttr("truenas_smb_share.test", "hostsallow.#", "1"),
 					resource.TestCheckResourceAttr("truenas_smb_share.test", "hostsallow.0", "192.168.0.0/16"),
 					resource.TestCheckResourceAttr("truenas_smb_share.test", "options.guestok", "true"),
@@ -98,7 +103,7 @@ func TestAccSMBShare_purposeChange(t *testing.T) {
 				Config: c2,
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("truenas_smb_share.test", "purpose", "DEFAULT_SHARE"),
-					resource.TestCheckResourceAttr("truenas_smb_share.test", "vuid", ""),
+					resource.TestCheckNoResourceAttr("truenas_smb_share.test", "vuid"),
 					resource.TestCheckNoResourceAttr("truenas_smb_share.test", "options.vuid"),
 					resource.TestCheckResourceAttr("truenas_smb_share.test", "options.aapl_name_mangling", "false"),
 				),
@@ -228,6 +233,48 @@ func TestAccSMBShare_unsetDefaults(t *testing.T) {
 			{Config: c1, ConfigPlanChecks: expectEmptyPlan()},
 			{Config: c2, Check: check},
 			{Config: c2, ConfigPlanChecks: expectEmptyPlan()},
+		},
+	})
+}
+
+// TestAccSMBShare_nonLegacyFlatAttrsUnset (#72): on a share whose purpose is
+// not LEGACY_SHARE the flat legacy attributes read back unset, so an import
+// with `plan -generate-config-out` produces a block that ValidateConfig
+// accepts. They used to read back false / 0 / "" / [], which the generated
+// block carried and the validator refused.
+func TestAccSMBShare_nonLegacyFlatAttrsUnset(t *testing.T) {
+	ds := acctest.TestPool() + "/" + acctest.RandName("tffix72")
+	name := acctest.RandName("tffix72sh")
+	c := smbShareConfig(ds, name, `  purpose = "DEFAULT_SHARE"`)
+	n := "truenas_smb_share.test"
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { acctest.PreCheck(t) },
+		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: c,
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(n, "purpose", "DEFAULT_SHARE"),
+					resource.TestCheckNoResourceAttr(n, "recyclebin"),
+					resource.TestCheckNoResourceAttr(n, "guestok"),
+					resource.TestCheckNoResourceAttr(n, "acl"),
+					resource.TestCheckNoResourceAttr(n, "durablehandle"),
+					resource.TestCheckNoResourceAttr(n, "streams"),
+					resource.TestCheckNoResourceAttr(n, "timemachine"),
+					resource.TestCheckNoResourceAttr(n, "timemachine_quota"),
+					resource.TestCheckNoResourceAttr(n, "home"),
+					resource.TestCheckNoResourceAttr(n, "vuid"),
+					resource.TestCheckNoResourceAttr(n, "hostsallow"),
+					resource.TestCheckNoResourceAttr(n, "hostsdeny"),
+				),
+			},
+			{Config: c, ConfigPlanChecks: expectEmptyPlan()},
+			{
+				Config:            c,
+				ResourceName:      n,
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
 		},
 	})
 }

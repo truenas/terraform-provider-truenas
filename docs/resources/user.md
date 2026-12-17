@@ -36,7 +36,7 @@ resource "truenas_user" "deploy" {
 - `email` (String) User's email address.
 - `group` (Number) Primary group ID for the user. When neither 'group' nor 'group_create' is set, a new user gets group_create = true (a primary group named after the user), as in the UI.
 - `group_create` (Boolean) When true, the user's primary group is a group named after the username (TrueNAS creates it, or reuses an existing local group of that name) instead of the existing group id in 'group'. Only used when the user is created: changing it later has no effect on the server (the plan shows a warning). Read back as whether the primary group's name equals the username.
-- `groups` (List of Number) List of additional group IDs the user belongs to.
+- `groups` (List of Number) List of additional group IDs the user belongs to. Memberships TrueNAS adds on its own (builtin_users for an SMB user) or that were granted on the box are not read into this list and are kept across updates, so a change here never removes them. To remove such a membership through Terraform, list its group id here once, apply, then take it out.
 - `home` (String) Home directory path.
 - `home_mode` (String) Octal permission mode for the user's home directory, e.g. "700". Sent on create, and on update only when it changes. user.query does not return it, so it is not drift-detected; on import it is read from the mode of the home directory when that is under /mnt.
 - `locked` (Boolean) Whether the user account is locked.

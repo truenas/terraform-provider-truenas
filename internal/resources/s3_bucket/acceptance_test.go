@@ -30,11 +30,12 @@ func s3Check(t *testing.T) {
 	}
 }
 
-// s3LicensedCheck additionally skips when the box has no TrueNAS license:
-// bucket versioning, object lock and per-bucket audit are licensed features
-// that sharing.s3.create refuses outright ("This system's license does not
-// include the S3 object versioning feature"). Confirmed live on the 27.0 and
-// 28.0 lab boxes, both unlicensed.
+// s3LicensedCheck additionally skips unless the box's license carries the
+// S3_VERSIONING and S3_AUDIT features: bucket versioning, object lock and
+// per-bucket audit are refused outright without them ("This system's license
+// does not include the S3 object versioning feature"), on unlicensed boxes
+// (.68, .70) and on an Enterprise license that lacks the two features (the
+// X10 pair's first license). The feature names come from system.license.
 func s3LicensedCheck(t *testing.T) {
 	t.Helper()
 	s3Check(t)
@@ -42,14 +43,24 @@ func s3LicensedCheck(t *testing.T) {
 	if err != nil {
 		t.Fatalf("system.license: %v", err)
 	}
-	if string(raw) == "null" {
-		t.Skip("box has no TrueNAS license: bucket versioning, object lock and audit are licensed S3 features")
-	}
 	var lic struct {
-		Model *string `json:"model"`
+		Features []string `json:"features"`
 	}
-	if json.Unmarshal(raw, &lic) == nil && lic.Model == nil {
-		t.Skip("box has no TrueNAS license: bucket versioning, object lock and audit are licensed S3 features")
+	if string(raw) == "null" || json.Unmarshal(raw, &lic) != nil {
+		t.Skip("box has no TrueNAS license: bucket versioning, object lock and audit need the S3_VERSIONING and S3_AUDIT features")
+	}
+	have := map[string]bool{}
+	for _, f := range lic.Features {
+		have[f] = true
+	}
+	var missing []string
+	for _, f := range []string{"S3_VERSIONING", "S3_AUDIT"} {
+		if !have[f] {
+			missing = append(missing, f)
+		}
+	}
+	if len(missing) > 0 {
+		t.Skipf("license lacks %v: bucket versioning, object lock and audit are refused without them", missing)
 	}
 }
 
@@ -445,14 +456,14 @@ func TestAccS3Bucket_licensed(t *testing.T) {
 	lockName := acctest.RandName("tfaccs3k")
 	lockDS := acctest.TestPool() + "/" + lockName
 	cleanupBucketDataset(t, lockDS)
-	versioned := func(versioning, extra string) string {
+	versioned := func(versioning, audit, extra string) string {
 		return bucketConfig(user, fmt.Sprintf(`
   name           = %q
   dataset        = %q
   versioning     = %q
-  audit          = ["PutObject", "DeleteObject"]
+  audit          = %s
   audit_overflow = "DROP"
-%s`, name, ds, versioning, extra))
+%s`, name, ds, versioning, audit, extra))
 	}
 	locked := func(objectLock bool) string {
 		return acctest.ProviderConfig() + ownerFixture(user) + fmt.Sprintf(`
@@ -471,21 +482,21 @@ resource "truenas_s3_bucket" "k" {
 		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
-				Config: versioned("ENABLED", ""),
+				Config: versioned("ENABLED", `["PutObject", "DeleteObject"]`, ""),
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("truenas_s3_bucket.b", "versioning", "ENABLED"),
 					resource.TestCheckResourceAttr("truenas_s3_bucket.b", "audit.#", "2"),
 					resource.TestCheckResourceAttr("truenas_s3_bucket.b", "audit_overflow", "DROP"),
 				),
 			},
-			{Config: versioned("ENABLED", ""), ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}}},
+			{Config: versioned("ENABLED", `["PutObject", "DeleteObject"]`, ""), ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}}},
 			{
-				Config:      versioned("OFF", ""),
+				Config:      versioned("OFF", `["PutObject", "DeleteObject"]`, ""),
 				PlanOnly:    true,
 				ExpectError: regexp.MustCompile(`Versioning cannot return to OFF`),
 			},
 			{
-				Config: versioned("SUSPENDED", "  audit = [\"ALL\"]\n"),
+				Config: versioned("SUSPENDED", `["ALL"]`, ""),
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("truenas_s3_bucket.b", "versioning", "SUSPENDED"),
 					resource.TestCheckResourceAttr("truenas_s3_bucket.b", "audit.#", "1"),
@@ -493,7 +504,7 @@ resource "truenas_s3_bucket" "k" {
 				),
 			},
 			{
-				Config: versioned("OFF", "  force_disable_versioning = true\n"),
+				Config: versioned("OFF", `["ALL"]`, "  force_disable_versioning = true\n"),
 				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
 					plancheck.ExpectResourceAction("truenas_s3_bucket.b", plancheck.ResourceActionUpdate),
 				}},

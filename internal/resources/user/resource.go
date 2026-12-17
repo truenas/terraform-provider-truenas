@@ -111,6 +111,7 @@ func (r *UserResource) Create(ctx context.Context, req resource.CreateRequest, r
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	resp.Diagnostics.Append(rememberServerGroups(ctx, resp.Private, apiResp, &plan)...)
 	resp.Diagnostics.Append(listing.SetIdentity(ctx, resp.Identity, plan.ID.ValueInt64())...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
@@ -142,6 +143,7 @@ func (r *UserResource) Read(ctx context.Context, req resource.ReadRequest, resp 
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	resp.Diagnostics.Append(rememberServerGroups(ctx, resp.Private, &apiResp, &state)...)
 	resp.Diagnostics.Append(listing.SetIdentity(ctx, resp.Identity, state.ID.ValueInt64())...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
@@ -176,6 +178,12 @@ func (r *UserResource) Update(ctx context.Context, req resource.UpdateRequest, r
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	// user.update replaces the whole group list: keep the memberships the
+	// server added itself (builtin_users for an SMB user) that the last Read
+	// filtered out of state, so a configured change never drops them. (#78)
+	if configured, ok := payload["groups"].([]int64); ok {
+		payload["groups"] = mergeGroups(configured, recallServerGroups(ctx, req.Private))
+	}
 	r.gateVersionedFields(ctx, payload)
 
 	_, err := r.client.Call(ctx, "user.update", plan.ID.ValueInt64(), payload)
@@ -200,6 +208,7 @@ func (r *UserResource) Update(ctx context.Context, req resource.UpdateRequest, r
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	resp.Diagnostics.Append(rememberServerGroups(ctx, resp.Private, &apiResp, &plan)...)
 	resp.Diagnostics.Append(listing.SetIdentity(ctx, resp.Identity, plan.ID.ValueInt64())...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
@@ -245,6 +254,8 @@ func (r *UserResource) ImportState(ctx context.Context, req resource.ImportState
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	// What importAdjust dropped (builtin_users) must survive the first update.
+	resp.Diagnostics.Append(rememberServerGroups(ctx, resp.Private, &apiResp, &state)...)
 	resp.Diagnostics.Append(listing.SetIdentity(ctx, resp.Identity, id)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }

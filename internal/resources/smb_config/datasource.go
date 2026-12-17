@@ -64,7 +64,7 @@ func (d *SMBConfigDataSource) Schema(_ context.Context, _ datasource.SchemaReque
 				Computed:    true,
 				Description: "Whether SMB logging is also written to syslog.",
 			},
-			"aapl_extensions": dschema.BoolAttribute{
+			"aapl_extensions": dschema.BoolAttribute{ // null on TrueNAS 28.0+, where the setting was removed
 				Computed:    true,
 				Description: "Whether Apple SMB2/3 protocol extensions are enabled.",
 			},
@@ -88,7 +88,7 @@ func (d *SMBConfigDataSource) Schema(_ context.Context, _ datasource.SchemaReque
 				Computed:    true,
 				Description: "Whether the insecure NTLMv1 authentication protocol is allowed.",
 			},
-			"multichannel": dschema.BoolAttribute{
+			"multichannel": dschema.BoolAttribute{ // null on TrueNAS 28.0+, where the setting was removed
 				Computed:    true,
 				Description: "Whether SMB multichannel support is enabled.",
 			},

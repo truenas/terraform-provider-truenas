@@ -34,7 +34,7 @@ func TestAccSMBShare_basic(t *testing.T) {
 		),
 		Steps: []resource.TestStep{
 			{
-				Config: acctest.ProviderConfig() + testAccSMBShareConfig(datasetName, shareName, "initial comment", false),
+				Config: acctest.ProviderConfig() + testAccSMBShareConfig(t, datasetName, shareName, "initial comment", false),
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("truenas_smb_share.test", "name", shareName),
 					resource.TestCheckResourceAttr("truenas_smb_share.test", "comment", "initial comment"),
@@ -49,7 +49,7 @@ func TestAccSMBShare_basic(t *testing.T) {
 			},
 			// Update in place: change comment and enable ABE.
 			{
-				Config: acctest.ProviderConfig() + testAccSMBShareConfig(datasetName, shareName, "updated comment", true),
+				Config: acctest.ProviderConfig() + testAccSMBShareConfig(t, datasetName, shareName, "updated comment", true),
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("truenas_smb_share.test", "comment", "updated comment"),
 					resource.TestCheckResourceAttr("truenas_smb_share.test", "abe", "true"),
@@ -127,17 +127,26 @@ resource "truenas_smb_share" "test" {
 `, datasetName, groupName, shareName, auditBody)
 }
 
-func testAccSMBShareConfig(datasetName, shareName, comment string, abe bool) string {
-	return fmt.Sprintf(`
-resource "truenas_dataset" "test" {
-  name = %q
-}
-
+func testAccSMBShareConfig(t *testing.T, datasetName, shareName, comment string, abe bool) string {
+	t.Helper()
+	// Apple SMB2/3 extensions are a server setting timemachine needed; TrueNAS
+	// 28.0 removed the setting (and the streams option), so both appear only
+	// where the server's schema has them.
+	aaplBlock, dependsOn := "", ""
+	if serverAccepts(t, "smb.update", "aapl_extensions") {
+		aaplBlock = `
 # timemachine requires Apple SMB2/3 protocol extensions enabled server-side.
 resource "truenas_smb_config" "aapl" {
   aapl_extensions = true
 }
-
+`
+		dependsOn = "\n  depends_on = [truenas_smb_config.aapl]"
+	}
+	return fmt.Sprintf(`
+resource "truenas_dataset" "test" {
+  name = %q
+}
+%s
 resource "truenas_smb_share" "test" {
   path       = truenas_dataset.test.mountpoint
   name       = %q
@@ -153,14 +162,12 @@ resource "truenas_smb_share" "test" {
   home              = false
   acl               = true
   durablehandle     = true
-  streams           = true
-  hostsdeny         = ["10.0.0.0/8"]
+%s  hostsdeny         = ["10.0.0.0/8"]
   timemachine       = true
   timemachine_quota = 10737418240
-
-  depends_on = [truenas_smb_config.aapl]
+%s
 }
-`, datasetName, shareName, comment, abe)
+`, datasetName, aaplBlock, shareName, comment, abe, streamsLine(t, true), dependsOn)
 }
 
 func testAccCheckSMBShareDestroyed(shareName string) resource.TestCheckFunc {
@@ -258,10 +265,9 @@ func TestAccSMBShare_hostsallowReorderNoDiff(t *testing.T) {
   guestok           = false
   home              = false
   recyclebin        = false
-  streams           = true
   timemachine       = false
   timemachine_quota = 0
-`
+` + streamsLine(t, true)
 	c1 := smbShareConfig(ds, name, pinned+`
   hostsallow = ["10.0.0.0/8", "192.168.1.0/24", "172.16.0.0/12"]
   hostsdeny  = ["203.0.113.0/24", "198.51.100.0/24", "192.0.2.0/24"]

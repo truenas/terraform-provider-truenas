@@ -97,15 +97,22 @@ func readSMBConfigOriginal(t *testing.T) smbConfigOriginal {
 // value via smb.update, through acctest.RestoreCall so a t.Cleanup-time
 // stale connection is retried and reconnected. It runs from t.Cleanup, so it
 // restores the box even if the Terraform steps fail partway through.
-func restoreSMBConfig(t *testing.T, orig smbConfigOriginal) {
+func restoreSMBConfig(t *testing.T, orig smbConfigOriginal, accepts func(string) bool) {
 	t.Helper()
 	p := map[string]any{
-		"description": orig.Description, "aapl_extensions": orig.AaplExtensions, "admin_group": orig.AdminGroup,
+		"description": orig.Description, "admin_group": orig.AdminGroup,
 		"bindip": nonNil(orig.BindIP), "debug": orig.Debug, "dirmask": orig.Dirmask, "encryption": orig.Encryption,
 		"filemask": orig.Filemask, "guest": orig.Guest, "localmaster": orig.Localmaster,
-		"multichannel": orig.Multichannel, "netbiosalias": nonNil(orig.NetbiosAlias), "netbiosname": orig.NetbiosName,
+		"netbiosalias": nonNil(orig.NetbiosAlias), "netbiosname": orig.NetbiosName,
 		"ntlmv1_auth": orig.NTLMv1Auth, "smb_options": orig.SMBOptions, "syslog": orig.Syslog,
 		"unixcharset": orig.UnixCharset, "workgroup": orig.Workgroup,
+	}
+	// Removed on TrueNAS 28.0; written back only where smb.update has them.
+	if accepts("aapl_extensions") {
+		p["aapl_extensions"] = orig.AaplExtensions
+	}
+	if accepts("multichannel") {
+		p["multichannel"] = orig.Multichannel
 	}
 	if orig.MinimumProtocol != nil {
 		p["minimum_protocol"] = *orig.MinimumProtocol
@@ -143,7 +150,17 @@ func TestAccSMBConfig_setAndRestore(t *testing.T) {
 	acctest.DisruptiveCheck(t)
 
 	orig := readSMBConfigOriginal(t)
-	t.Cleanup(func() { restoreSMBConfig(t, orig) })
+	// aapl_extensions and multichannel were removed from smb.update on
+	// TrueNAS 28.0; write and restore them only where the server's schema
+	// still has them.
+	accepts := func(field string) bool {
+		ok, known := acctest.Client().MethodAcceptsField(context.Background(), "smb.update", field)
+		if !known {
+			t.Fatalf("cannot read the smb.update schema from the server to decide on %q", field)
+		}
+		return ok
+	}
+	t.Cleanup(func() { restoreSMBConfig(t, orig, accepts) })
 
 	testValue := acctest.RandName("tf-acc-description")
 	// minimum_protocol, search_protocols, and stateful_failover exist only on
@@ -154,7 +171,7 @@ func TestAccSMBConfig_setAndRestore(t *testing.T) {
 		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
-				Config: acctest.ProviderConfig() + testAccSMBConfigConfig(testValue, orig, v26),
+				Config: acctest.ProviderConfig() + testAccSMBConfigConfig(testValue, orig, v26, accepts),
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("truenas_smb_config.test", "id", "smb_config"),
 					resource.TestCheckResourceAttr("truenas_smb_config.test", "description", testValue),
@@ -162,7 +179,7 @@ func TestAccSMBConfig_setAndRestore(t *testing.T) {
 				),
 			},
 			{
-				Config: acctest.ProviderConfig() + testAccSMBConfigConfig(orig.Description, orig, v26),
+				Config: acctest.ProviderConfig() + testAccSMBConfigConfig(orig.Description, orig, v26, accepts),
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("truenas_smb_config.test", "description", orig.Description),
 				),
@@ -177,7 +194,14 @@ func TestAccSMBConfig_setAndRestore(t *testing.T) {
 	})
 }
 
-func testAccSMBConfigConfig(description string, o smbConfigOriginal, v26 bool) string {
+func testAccSMBConfigConfig(description string, o smbConfigOriginal, v26 bool, accepts func(string) bool) string {
+	aaplLine, multichannelLine := "", ""
+	if accepts("aapl_extensions") {
+		aaplLine = fmt.Sprintf("  aapl_extensions   = %t\n", o.AaplExtensions)
+	}
+	if accepts("multichannel") {
+		multichannelLine = fmt.Sprintf("  multichannel      = %t\n", o.Multichannel)
+	}
 	v26Fields := ""
 	if v26 && o.MinimumProtocol != nil && o.StatefulFailover != nil {
 		v26Fields = fmt.Sprintf(`
@@ -192,8 +216,7 @@ func testAccSMBConfigConfig(description string, o smbConfigOriginal, v26 bool) s
 resource "truenas_smb_config" "test" {
   description = %q
 
-  aapl_extensions   = %t
-  admin_group       = %q
+%s  admin_group       = %q
   bindip            = %s
   debug             = %t
   dirmask           = %q
@@ -201,8 +224,7 @@ resource "truenas_smb_config" "test" {
   filemask          = %q
   guest             = %q
   localmaster       = %t
-  multichannel      = %t
-  netbiosalias      = %s
+%s  netbiosalias      = %s
   netbiosname       = %q
   ntlmv1_auth       = %t
   smb_options       = %q
@@ -210,7 +232,7 @@ resource "truenas_smb_config" "test" {
   unixcharset       = %q
   workgroup         = %q%s
 }
-`, description, o.AaplExtensions, adminGroup, hclList(o.BindIP), o.Debug, o.Dirmask, o.Encryption, o.Filemask,
-		o.Guest, o.Localmaster, o.Multichannel, hclList(o.NetbiosAlias), o.NetbiosName, o.NTLMv1Auth, o.SMBOptions,
+`, description, aaplLine, adminGroup, hclList(o.BindIP), o.Debug, o.Dirmask, o.Encryption, o.Filemask,
+		o.Guest, o.Localmaster, multichannelLine, hclList(o.NetbiosAlias), o.NetbiosName, o.NTLMv1Auth, o.SMBOptions,
 		o.Syslog, o.UnixCharset, o.Workgroup, v26Fields)
 }

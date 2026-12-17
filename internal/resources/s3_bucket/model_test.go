@@ -212,6 +212,30 @@ func TestUpdatePayload_OnlyChanges(t *testing.T) {
 	if p["permissions_model"] != "S3" || p["object_ownership"] != "OBJECT_WRITER" {
 		t.Errorf("permissions_model change must carry object_ownership: %v", p)
 	}
+	// Removing audit / audit_overflow returns the bucket to the service
+	// default: the update carries explicit nulls.
+	plan = mp
+	plan.Audit = types.ListNull(types.StringType)
+	plan.AuditOverflow = types.StringNull()
+	p, _ = plan.updatePayload(ctx, &mp, false)
+	if v, ok := p["audit"]; !ok || v != nil {
+		t.Errorf("removed audit must be sent as null, got %v (present=%v)", v, ok)
+	}
+	if v, ok := p["audit_overflow"]; !ok || v != nil {
+		t.Errorf("removed audit_overflow must be sent as null, got %v (present=%v)", v, ok)
+	}
+	// ...and an audit that was never set is not sent at all.
+	var plain S3BucketModel
+	if d := plain.fromAPI(ctx, parseRow(t, row27)); d.HasError() {
+		t.Fatal(d)
+	}
+	plan = plain
+	plan.Name = types.StringValue("x-media")
+	p, _ = plan.updatePayload(ctx, &plain, false)
+	if _, ok := p["audit"]; ok {
+		t.Errorf("audit never set must stay absent: %v", p)
+	}
+
 	// Versioning off through the force path is not resent on update.
 	plan = mp
 	plan.Versioning = types.StringValue("OFF")

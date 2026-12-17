@@ -10,6 +10,7 @@ import (
 	"github.com/truenas/terraform-provider-truenas/internal/planmod"
 	"strings"
 
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -156,6 +157,19 @@ func (r *SMBShareResource) ModifyPlan(ctx context.Context, req resource.ModifyPl
 		return
 	}
 
+	// A flat legacy attribute the server no longer has (streams on TrueNAS
+	// 28.0) reads back unset and must plan unset too; left alone it would be
+	// "known after apply" on every plan, since these attributes carry no
+	// UseStateForUnknown.
+	for _, key := range removedOptionFields {
+		if !cfg.flatLegacyValue(key).IsNull() {
+			continue
+		}
+		if accepts, known := r.client.MethodAcceptsField(ctx, "sharing.smb.create", key); known && !accepts {
+			resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root(key), types.BoolNull())...)
+		}
+	}
+
 	newPurpose := resolveEffectivePurpose(&plan)
 	if newPurpose != state.Purpose.ValueString() {
 		if cfg.Options.IsNull() {
@@ -192,15 +206,53 @@ func (r *SMBShareResource) ModifyPlan(ctx context.Context, req resource.ModifyPl
 	resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("options"), opts)...)
 }
 
+// removedOptionFields are share option fields a newer TrueNAS removed:
+// streams is gone from every sharing.smb variant on TrueNAS 28.0 (MASTER
+// 20261213) and no longer returned, so sending it fails with "Extra inputs
+// are not permitted" and a share without it planned options.streams = false
+// after every apply.
+var removedOptionFields = []string{"streams"}
+
+// dropRemovedOptions removes from payload["options"] the fields the
+// connected server's share schema no longer has, and errors when the
+// configuration set one (as options.<key> or the flat legacy attribute).
+// Fails open: on a failed schema probe the payload is sent as built.
+func (r *SMBShareResource) dropRemovedOptions(ctx context.Context, payload map[string]any, cfg *SMBModel, diags *diag.Diagnostics) {
+	options, ok := payload["options"].(map[string]any)
+	if !ok {
+		return
+	}
+	for _, key := range removedOptionFields {
+		if _, sent := options[key]; !sent {
+			continue
+		}
+		accepts, known := r.client.MethodAcceptsField(ctx, "sharing.smb.create", key)
+		if !known || accepts {
+			continue
+		}
+		delete(options, key)
+		if cfg.optionConfigured(ctx, key) {
+			diags.AddAttributeError(path.Root(key),
+				key+" is not available on this TrueNAS",
+				"The connected server's SMB share schema has no \""+key+"\" option (TrueNAS 28.0 removed it). Remove it from the configuration, as options."+key+" or as the flat attribute.")
+		}
+	}
+}
+
 func (r *SMBShareResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
-	var plan SMBModel
+	var plan, cfg SMBModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.Config.Get(ctx, &cfg)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
 	payload, diags := plan.apiPayload(ctx)
 	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	r.dropRemovedOptions(ctx, payload, &cfg, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -273,8 +325,9 @@ func (r *SMBShareResource) Read(ctx context.Context, req resource.ReadRequest, r
 }
 
 func (r *SMBShareResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var plan SMBModel
+	var plan, cfg SMBModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.Config.Get(ctx, &cfg)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -289,6 +342,10 @@ func (r *SMBShareResource) Update(ctx context.Context, req resource.UpdateReques
 
 	payload, diags := plan.apiPayload(ctx)
 	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	r.dropRemovedOptions(ctx, payload, &cfg, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}

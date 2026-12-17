@@ -321,7 +321,7 @@ func responseToModel(ctx context.Context, api *smbAPI, m *SMBModel) diag.Diagnos
 		m.GuestOK = boolOrFalse(opts.GuestOK)
 		m.ACL = boolOrFalse(opts.ACL)
 		m.DurableHandle = boolOrFalse(opts.DurableHandle)
-		m.Streams = boolOrFalse(opts.Streams)
+		m.Streams = boolPtrValue(opts.Streams) // unset when the server has no streams (TrueNAS 28.0+)
 		m.TimeMachine = boolOrFalse(opts.TimeMachine)
 		m.TimeMachineQuota = int64OrZero(opts.TimeMachineQuota)
 		m.Home = boolOrFalse(opts.Home)
@@ -329,19 +329,21 @@ func responseToModel(ctx context.Context, api *smbAPI, m *SMBModel) diag.Diagnos
 		m.HostsAllow = unorderedStrListOrEmpty(ctx, opts.HostsAllow, &diags)
 		m.HostsDeny = unorderedStrListOrEmpty(ctx, opts.HostsDeny, &diags)
 	} else {
-		m.Recyclebin = types.BoolValue(false)
-		m.GuestOK = types.BoolValue(false)
-		m.ACL = types.BoolValue(false)
-		m.DurableHandle = types.BoolValue(false)
-		m.Streams = types.BoolValue(false)
-		m.TimeMachine = types.BoolValue(false)
-		m.TimeMachineQuota = types.Int64Value(0)
-		m.Home = types.BoolValue(false)
-		m.VUID = types.StringValue("")
-		empty, d := normalize.NewUnorderedListValueFrom(ctx, types.StringType, []string{})
-		diags.Append(d...)
-		m.HostsAllow = empty
-		m.HostsDeny = empty
+		// Not a LEGACY_SHARE: these attributes do not apply, so they read
+		// back unset. They used to read back false / 0 / "" / [], which
+		// `terraform plan -generate-config-out` then wrote into the generated
+		// block, where ValidateConfig refused them as LEGACY_SHARE-only (#72).
+		m.Recyclebin = types.BoolNull()
+		m.GuestOK = types.BoolNull()
+		m.ACL = types.BoolNull()
+		m.DurableHandle = types.BoolNull()
+		m.Streams = types.BoolNull()
+		m.TimeMachine = types.BoolNull()
+		m.TimeMachineQuota = types.Int64Null()
+		m.Home = types.BoolNull()
+		m.VUID = types.StringNull()
+		m.HostsAllow = normalize.NewUnorderedListNull(types.StringType)
+		m.HostsDeny = normalize.NewUnorderedListNull(types.StringType)
 	}
 
 	// audit — top-level object always returned.
@@ -694,6 +696,40 @@ func (m *SMBModel) flatLegacyAttrs() []flatLegacyAttr {
 		{"timemachine_quota", m.TimeMachineQuota},
 		{"home", m.Home},
 	}
+}
+
+// flatLegacyValue returns the flat legacy attribute named key, or a null
+// Bool for an unknown key.
+func (m *SMBModel) flatLegacyValue(key string) attr.Value {
+	for _, f := range m.flatLegacyAttrs() {
+		if f.key == key {
+			return f.value
+		}
+	}
+	return types.BoolNull()
+}
+
+// optionConfigured reports whether the configuration sets option key, as
+// options.<key> or as the flat legacy attribute of the same name.
+func (m *SMBModel) optionConfigured(ctx context.Context, key string) bool {
+	for _, f := range m.flatLegacyAttrs() {
+		if f.key == key && !f.value.IsNull() {
+			return true
+		}
+	}
+	if m.Options.IsNull() || m.Options.IsUnknown() {
+		return false
+	}
+	var opt SMBOptionsModel
+	if d := m.Options.As(ctx, &opt, basetypes.ObjectAsOptions{}); d.HasError() {
+		return false
+	}
+	for _, k := range setOptionKeys(&opt) {
+		if k == key {
+			return true
+		}
+	}
+	return false
 }
 
 // configuredFlatLegacyKeys returns the keys of the flat legacy attributes that

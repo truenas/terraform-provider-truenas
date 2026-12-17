@@ -18,13 +18,12 @@ import (
 func TestAccSMBShare_setThenUnset(t *testing.T) {
 	ds := fmt.Sprintf("%s/%s", acctest.TestPool(), acctest.RandName("tffix3shtasks"))
 	name := acctest.RandName("tffix3sh")
-	c1 := smbShareConfig(ds, name, `
+	c1 := smbShareConfig(ds, name, streamsLine(t, false)+`
   comment       = "tffix3"
   hostsallow    = ["10.0.0.0/8"]
   hostsdeny     = ["192.168.99.0/24"]
   recyclebin    = true
   guestok       = true
-  streams       = false
   durablehandle = false
   ro            = true
   abe           = true
@@ -45,7 +44,7 @@ func TestAccSMBShare_setThenUnset(t *testing.T) {
 					resource.TestCheckResourceAttr(n, "options.hostsallow.#", "0"),
 					resource.TestCheckResourceAttr(n, "recyclebin", "false"),
 					resource.TestCheckResourceAttr(n, "guestok", "false"),
-					resource.TestCheckResourceAttr(n, "streams", "true"),
+					checkStreams(t, n, "true"),
 					resource.TestCheckResourceAttr(n, "durablehandle", "true"),
 					resource.TestCheckResourceAttr(n, "ro", "false"),
 					resource.TestCheckResourceAttr(n, "abe", "false"),

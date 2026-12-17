@@ -64,7 +64,7 @@ func resourceSchema() schema.Schema {
 			"recyclebin": schema.BoolAttribute{
 				Optional:    true,
 				Computed:    true,
-				Description: "Enable Windows Recycle Bin behaviour. Only valid when the share's `purpose` is (or defaults to) LEGACY_SHARE: it is sent nested under `options`, setting it with any other purpose is a plan-time error, and it reads back false for other purposes. Setting both this and the matching `options` field is a plan-time error. When neither this nor `options` is configured, the LEGACY_SHARE server default applies, so removing it from the configuration resets it on the share.",
+				Description: "Enable Windows Recycle Bin behaviour. Only valid when the share's `purpose` is (or defaults to) LEGACY_SHARE: it is sent nested under `options`, setting it with any other purpose is a plan-time error, and it reads back unset for other purposes (so an imported non-legacy share generates a configuration without it). Setting both this and the matching `options` field is a plan-time error. When neither this nor `options` is configured, the LEGACY_SHARE server default applies, so removing it from the configuration resets it on the share.",
 			},
 			"guestok": schema.BoolAttribute{
 				Optional:    true,
@@ -112,7 +112,7 @@ func resourceSchema() schema.Schema {
 			"streams": schema.BoolAttribute{
 				Optional:    true,
 				Computed:    true,
-				Description: "Enable alternate data streams. LEGACY_SHARE-only on TrueNAS 26.0; see `recyclebin` for details on the options mapping.",
+				Description: "Enable alternate data streams. LEGACY_SHARE-only on TrueNAS 26.0; see `recyclebin` for details on the options mapping. Removed in TrueNAS 28.0: it reads back unset there and configuring it is an apply-time error.",
 			},
 			"timemachine": schema.BoolAttribute{
 				Optional:    true,
@@ -159,7 +159,7 @@ func resourceSchema() schema.Schema {
 					"hostsallow":            schema.ListAttribute{Optional: true, Computed: true, CustomType: normalize.UnorderedListOf(types.StringType), ElementType: types.StringType, Description: "Hosts/subnets allowed to connect (order not significant). Valid for all purposes except EXTERNAL_SHARE.", PlanModifiers: []planmodifier.List{normalize.KeepStateIfEquivalentList(normalize.UnorderedListOf(types.StringType))}},
 					"hostsdeny":             schema.ListAttribute{Optional: true, Computed: true, CustomType: normalize.UnorderedListOf(types.StringType), ElementType: types.StringType, Description: "Hosts/subnets denied (order not significant). Valid for all purposes except EXTERNAL_SHARE.", PlanModifiers: []planmodifier.List{normalize.KeepStateIfEquivalentList(normalize.UnorderedListOf(types.StringType))}},
 					"guestok":               schema.BoolAttribute{Optional: true, Computed: true, Description: "LEGACY_SHARE: allow guest access."},
-					"streams":               schema.BoolAttribute{Optional: true, Computed: true, Description: "LEGACY_SHARE: enable alternate data streams."},
+					"streams":               schema.BoolAttribute{Optional: true, Computed: true, Description: "LEGACY_SHARE: enable alternate data streams. Removed in TrueNAS 28.0: reads back unset there and configuring it is an apply-time error."},
 					"durablehandle":         schema.BoolAttribute{Optional: true, Computed: true, Description: "LEGACY_SHARE: enable SMB2 durable handles."},
 					"shadowcopy":            schema.BoolAttribute{Optional: true, Computed: true, Description: "LEGACY_SHARE: expose ZFS snapshots as VSS shadow copies."},
 					"fsrvp":                 schema.BoolAttribute{Optional: true, Computed: true, Description: "LEGACY_SHARE: enable File Server Remote VSS Protocol."},

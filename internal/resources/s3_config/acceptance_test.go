@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -219,6 +220,27 @@ resource "truenas_s3_config" "test" {
 				resource.TestCheckResourceAttr("truenas_s3_config.test", "default_audit_overflow", "BACKPRESSURE"))},
 			{Config: cfg(`["ALL"]`, "BACKPRESSURE"),
 				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}}},
+			// Every individual action the API names, in one list.
+			{Config: cfg(allAuditActionsHCL(), "DROP"), Check: resource.ComposeTestCheckFunc(
+				resource.TestCheckResourceAttr("truenas_s3_config.test", "default_audit.#", strconv.Itoa(len(s3_config.AuditActions)-1)),
+				resource.TestCheckResourceAttr("truenas_s3_config.test", "default_audit_overflow", "DROP"))},
+			{Config: cfg(allAuditActionsHCL(), "DROP"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}}},
+			// Back to auditing nothing.
+			{Config: cfg(`[]`, "DROP"), Check: resource.TestCheckResourceAttr("truenas_s3_config.test", "default_audit.#", "0")},
+			{Config: cfg(`[]`, "DROP"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}}},
 		},
 	})
+}
+
+// allAuditActionsHCL lists every default_audit action except the ALL sentinel.
+func allAuditActionsHCL() string {
+	var q []string
+	for _, a := range s3_config.AuditActions {
+		if a != s3_config.AuditAll {
+			q = append(q, strconv.Quote(a))
+		}
+	}
+	return "[" + strings.Join(q, ", ") + "]"
 }

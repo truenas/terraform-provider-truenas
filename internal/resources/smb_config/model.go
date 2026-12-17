@@ -102,13 +102,13 @@ type smbConfigAPI struct {
 	UnixCharset      string   `json:"unixcharset"`
 	LocalMaster      bool     `json:"localmaster"`
 	Syslog           bool     `json:"syslog"`
-	AAPLExtensions   bool     `json:"aapl_extensions"`
+	AAPLExtensions   *bool    `json:"aapl_extensions"` // absent on TrueNAS 28.0
 	AdminGroup       *string  `json:"admin_group"`
 	Guest            string   `json:"guest"`
 	FileMask         string   `json:"filemask"`
 	DirMask          string   `json:"dirmask"`
 	NTLMv1Auth       bool     `json:"ntlmv1_auth"`
-	Multichannel     bool     `json:"multichannel"`
+	Multichannel     *bool    `json:"multichannel"` // absent on TrueNAS 28.0
 	Encryption       string   `json:"encryption"`
 	BindIP           []string `json:"bindip"`
 	SMBOptions       string   `json:"smb_options"`
@@ -130,12 +130,12 @@ func responseToModel(ctx context.Context, api *smbConfigAPI, m *SMBConfigModel) 
 	m.UnixCharset = types.StringValue(api.UnixCharset)
 	m.LocalMaster = types.BoolValue(api.LocalMaster)
 	m.Syslog = types.BoolValue(api.Syslog)
-	m.AAPLExtensions = types.BoolValue(api.AAPLExtensions)
+	m.AAPLExtensions = types.BoolPointerValue(api.AAPLExtensions)
 	m.Guest = types.StringValue(api.Guest)
 	m.FileMask = types.StringValue(api.FileMask)
 	m.DirMask = types.StringValue(api.DirMask)
 	m.NTLMv1Auth = types.BoolValue(api.NTLMv1Auth)
-	m.Multichannel = types.BoolValue(api.Multichannel)
+	m.Multichannel = types.BoolPointerValue(api.Multichannel)
 	m.Encryption = types.StringValue(api.Encryption)
 	m.SMBOptions = types.StringValue(api.SMBOptions)
 	m.Debug = types.BoolValue(api.Debug)
@@ -188,12 +188,12 @@ func responseToDataSourceModel(ctx context.Context, api *smbConfigAPI, m *SMBCon
 	m.UnixCharset = types.StringValue(api.UnixCharset)
 	m.LocalMaster = types.BoolValue(api.LocalMaster)
 	m.Syslog = types.BoolValue(api.Syslog)
-	m.AAPLExtensions = types.BoolValue(api.AAPLExtensions)
+	m.AAPLExtensions = types.BoolPointerValue(api.AAPLExtensions)
 	m.Guest = types.StringValue(api.Guest)
 	m.FileMask = types.StringValue(api.FileMask)
 	m.DirMask = types.StringValue(api.DirMask)
 	m.NTLMv1Auth = types.BoolValue(api.NTLMv1Auth)
-	m.Multichannel = types.BoolValue(api.Multichannel)
+	m.Multichannel = types.BoolPointerValue(api.Multichannel)
 	m.Encryption = types.StringValue(api.Encryption)
 	m.SMBOptions = types.StringValue(api.SMBOptions)
 	m.Debug = types.BoolValue(api.Debug)

@@ -469,3 +469,75 @@ data "truenas_user" "by_name" {
 		},
 	})
 }
+
+// TestAccUser_smbKeepsServerGroups (#78): TrueNAS adds builtin_users to an
+// SMB user on its own. That membership is filtered out of state (#14), and
+// user.update replaces the whole group list, so a change to groups used to
+// drop it silently. It must survive a group change after create and after
+// import.
+func TestAccUser_smbKeepsServerGroups(t *testing.T) {
+	username := acctest.RandName("tfaccsmbgrp")
+	gA := acctest.RandName("tfaccsmbga")
+	gB := acctest.RandName("tfaccsmbgb")
+	cfg := func(groupsLine string) string {
+		return acctest.ProviderConfig() + fmt.Sprintf(`
+resource "truenas_group" "a" { name = %q }
+resource "truenas_group" "b" { name = %q }
+
+resource "truenas_user" "test" {
+  username     = %q
+  full_name    = "SMB groups test"
+  password     = "Tf-Acc-Test-Passw0rd!"
+  smb          = true
+  group_create = true
+  home         = "/var/empty"
+  shell        = "/usr/sbin/nologin"
+  groups       = %s
+}
+`, gA, gB, username, groupsLine)
+	}
+	one := cfg("[truenas_group.a.id]")
+	two := cfg("[truenas_group.a.id, truenas_group.b.id]")
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { acctest.PreCheck(t) },
+		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckUserDestroyed(username),
+		Steps: []resource.TestStep{
+			{
+				Config: one,
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("truenas_user.test", "groups.#", "1"),
+					testAccCheckUserHasGroup(username, "builtin_users"),
+					testAccCheckUserHasGroup(username, gA),
+				),
+			},
+			// Add a group: builtin_users must still be there on the server.
+			{
+				Config: two,
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("truenas_user.test", "groups.#", "2"),
+					testAccCheckUserHasGroup(username, "builtin_users"),
+					testAccCheckUserHasGroup(username, gB),
+				),
+			},
+			{Config: two, ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}}},
+			// Import drops builtin_users from state; the next change must
+			// still keep it on the server. groups is ignored here only for
+			// order: import lists them as the server does.
+			{
+				Config:                  two,
+				ResourceName:            "truenas_user.test",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"password", "password_wo_version", "home_mode", "groups"},
+			},
+			{
+				Config: one,
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("truenas_user.test", "groups.#", "1"),
+					testAccCheckUserHasGroup(username, "builtin_users"),
+				),
+			},
+		},
+	})
+}

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -139,6 +140,45 @@ func (r *SMBConfigResource) applyPost2600FieldsSupport(ctx context.Context, payl
 	}
 }
 
+// removedSMBConfigFields are smb.update fields a newer TrueNAS removed, with
+// the configuration value that tells whether the practitioner set them.
+// TrueNAS 28.0 (MASTER 20261213) dropped aapl_extensions and multichannel
+// from both smb.update's accepts schema and smb.config's result.
+func removedSMBConfigFields(cfg *SMBConfigModel) map[string]attr.Value {
+	return map[string]attr.Value{
+		"aapl_extensions": cfg.AAPLExtensions,
+		"multichannel":    cfg.Multichannel,
+	}
+}
+
+// applyRemovedFieldsSupport drops from the payload the fields smb.update no
+// longer accepts on the connected server, and errors when the practitioner
+// configured one of them: sending a removed field fails with "Extra inputs
+// are not permitted". The check reads the server's own schema
+// (client.MethodAcceptsField) rather than a version: a daily build is what
+// removed them, and a release floor could not say where it stops.
+//
+// Unlike applyPost2600FieldsSupport this fails OPEN: the fields exist on
+// every released TrueNAS, so when the schema probe fails the payload is left
+// as it was and the server decides.
+func (r *SMBConfigResource) applyRemovedFieldsSupport(ctx context.Context, payload map[string]any, cfg *SMBConfigModel, diags *diag.Diagnostics) {
+	for key, configured := range removedSMBConfigFields(cfg) {
+		if _, sent := payload[key]; !sent {
+			continue
+		}
+		accepts, known := r.client.MethodAcceptsField(ctx, "smb.update", key)
+		if !known || accepts {
+			continue
+		}
+		delete(payload, key)
+		if !configured.IsNull() && !configured.IsUnknown() {
+			diags.AddAttributeError(path.Root(key),
+				key+" is not available on this TrueNAS",
+				"smb.update on the connected server does not accept \""+key+"\" (TrueNAS 28.0 removed the setting). Remove the attribute from your configuration.")
+		}
+	}
+}
+
 func (r *SMBConfigResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var plan SMBConfigModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
@@ -157,6 +197,7 @@ func (r *SMBConfigResource) Create(ctx context.Context, req resource.CreateReque
 		return
 	}
 	r.applyPost2600FieldsSupport(ctx, payload, &cfg, &resp.Diagnostics)
+	r.applyRemovedFieldsSupport(ctx, payload, &cfg, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -221,6 +262,7 @@ func (r *SMBConfigResource) Update(ctx context.Context, req resource.UpdateReque
 		return
 	}
 	r.applyPost2600FieldsSupport(ctx, payload, &cfg, &resp.Diagnostics)
+	r.applyRemovedFieldsSupport(ctx, payload, &cfg, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}

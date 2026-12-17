@@ -29,7 +29,7 @@ resource "truenas_smb_config" "config" {
 
 ### Optional
 
-- `aapl_extensions` (Boolean) Whether Apple SMB2/3 protocol extensions are enabled.
+- `aapl_extensions` (Boolean) Whether Apple SMB2/3 protocol extensions are enabled. Not available on TrueNAS 28.0 and later, where the setting was removed: it reads back unset there and configuring it is an apply-time error.
 - `admin_group` (String) Group whose members are granted SMB admin (root-equivalent) privileges. Empty string clears the admin group (sent to TrueNAS as null).
 - `bindip` (List of String) IP addresses to bind the SMB service to. Empty list binds to all addresses.
 - `debug` (Boolean) Whether verbose SMB debug logging is enabled.
@@ -40,7 +40,7 @@ resource "truenas_smb_config" "config" {
 - `guest` (String) Account used for guest access.
 - `localmaster` (Boolean) Whether the server participates in local master browser elections.
 - `minimum_protocol` (String) Minimum SMB protocol version accepted. One of SMB1, SMB2, SMB3. Writable only on TrueNAS 26.0 and later — it does not exist on smb.update below TrueNAS 26.0, so explicitly setting it there is an apply-time error.
-- `multichannel` (Boolean) Whether SMB multichannel support is enabled.
+- `multichannel` (Boolean) Whether SMB multichannel support is enabled. Not available on TrueNAS 28.0 and later, where the setting was removed: it reads back unset there and configuring it is an apply-time error.
 - `netbiosalias` (List of String) NetBIOS aliases for the server.
 - `netbiosname` (String) NetBIOS name of the server.
 - `ntlmv1_auth` (Boolean) Whether the insecure NTLMv1 authentication protocol is allowed.

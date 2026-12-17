@@ -20,6 +20,10 @@ permissions:
 
 jobs:
   goreleaser:
+    # Only the public repo holds the signing key and feeds the Registry. The
+    # private mirror receives the same tags and used to start this job on
+    # each of them, failing at the key import every time.
+    if: github.repository == 'truenas/terraform-provider-truenas'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -29,12 +33,15 @@ jobs:
           cache: true
       - name: Install syft (SBOM generation)
         uses: anchore/sbom-action/download-syft@e22c389904149dbc22b58101806040fa8d37a610 # v0
+      # The signing key is handled by this repository's own script, not a
+      # third-party action: import, preset the passphrase in gpg-agent, and
+      # prove a test signature verifies before GoReleaser signs anything.
       - name: Import GPG key
-        uses: crazy-max/ghaction-import-gpg@e89d40939c28e39f97cf32126055eeae86ba74ec # v6
         id: import_gpg
-        with:
-          gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
-          passphrase: ${{ secrets.PASSPHRASE }}
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          PASSPHRASE: ${{ secrets.PASSPHRASE }}
+        run: scripts/ci-import-gpg.sh
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6
         with:

@@ -470,6 +470,20 @@ func (m *S3BucketModel) updatePayload(ctx context.Context, prior *S3BucketModel,
 			delete(p, k)
 		}
 	}
+	// audit and audit_overflow are left out of settingsPayload when null, so
+	// a value removed from the configuration would otherwise never reach the
+	// server; send null, which means "inherit the service default" (the API
+	// accepts null for both even on an unlicensed system, where only a
+	// non-null value trips the licence check).
+	for _, k := range []string{"audit", "audit_overflow"} {
+		if _, hadPrior := pp[k]; hadPrior {
+			if _, nowSet := p[k]; !nowSet {
+				if _, stillSet := m.settingsKey(ctx, k); !stillSet {
+					p[k] = nil
+				}
+			}
+		}
+	}
 	if _, modelChanged := p["permissions_model"]; !modelChanged {
 		if pv, ok := pp["object_ownership"]; ok && reflect.DeepEqual(p["object_ownership"], pv) {
 			delete(p, "object_ownership")
@@ -479,6 +493,13 @@ func (m *S3BucketModel) updatePayload(ctx context.Context, prior *S3BucketModel,
 		delete(p, "versioning")
 	}
 	return p, diags
+}
+
+// settingsKey reports whether key is present in m's settings payload.
+func (m *S3BucketModel) settingsKey(ctx context.Context, key string) (any, bool) {
+	p, _ := m.settingsPayload(ctx)
+	v, ok := p[key]
+	return v, ok
 }
 
 // defaultPermissionsModel is what the server picks when the configuration

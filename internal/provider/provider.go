@@ -29,6 +29,7 @@ import (
 	"github.com/truenas/terraform-provider-truenas/internal/actions/dataset_rename"
 	"github.com/truenas/terraform-provider-truenas/internal/actions/dataset_set_quota"
 	"github.com/truenas/terraform-provider-truenas/internal/actions/dataset_unlock"
+	"github.com/truenas/terraform-provider-truenas/internal/actions/failover_become_passive"
 	"github.com/truenas/terraform-provider-truenas/internal/actions/replication_run"
 	"github.com/truenas/terraform-provider-truenas/internal/actions/scrub_run"
 	"github.com/truenas/terraform-provider-truenas/internal/actions/service_control"
@@ -494,6 +495,7 @@ func (p *TrueNASProvider) Actions(_ context.Context) []func() action.Action {
 		dataset_rename.New,
 		dataset_set_quota.New,
 		dataset_unlock.New,
+		failover_become_passive.New,
 		replication_run.New,
 		scrub_run.New,
 		service_control.New,

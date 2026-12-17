@@ -77,7 +77,7 @@ func resourceSchema() schema.Schema {
 			"aapl_extensions": schema.BoolAttribute{
 				Optional:      true,
 				Computed:      true,
-				Description:   "Whether Apple SMB2/3 protocol extensions are enabled.",
+				Description:   "Whether Apple SMB2/3 protocol extensions are enabled. Not available on TrueNAS 28.0 and later, where the setting was removed: it reads back unset there and configuring it is an apply-time error.",
 				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
 			},
 			"admin_group": schema.StringAttribute{
@@ -115,7 +115,7 @@ func resourceSchema() schema.Schema {
 			"multichannel": schema.BoolAttribute{
 				Optional:      true,
 				Computed:      true,
-				Description:   "Whether SMB multichannel support is enabled.",
+				Description:   "Whether SMB multichannel support is enabled. Not available on TrueNAS 28.0 and later, where the setting was removed: it reads back unset there and configuring it is an apply-time error.",
 				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
 			},
 			"encryption": schema.StringAttribute{

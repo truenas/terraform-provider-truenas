@@ -122,6 +122,7 @@ SUBCATEGORY = {
     "audit_config": "Alerts & Reporting",
     # HA & Enterprise
     "failover_config": "HA & Enterprise",
+    "failover_become_passive": "HA & Enterprise",
     "ipmi_lan": "HA & Enterprise",
     "enclosure": "HA & Enterprise",
     "enclosure_label": "HA & Enterprise",

@@ -157,7 +157,10 @@ func resourceSchema() schema.Schema {
 				Optional:    true,
 				Computed:    true,
 				ElementType: types.Int64Type,
-				Description: "List of additional group IDs the user belongs to.",
+				Description: "List of additional group IDs the user belongs to. Memberships TrueNAS adds on its own " +
+					"(builtin_users for an SMB user) or that were granted on the box are not read into this list and " +
+					"are kept across updates, so a change here never removes them. To remove such a membership through " +
+					"Terraform, list its group id here once, apply, then take it out.",
 				PlanModifiers: []planmodifier.List{
 					listplanmodifier.UseStateForUnknown(),
 				},

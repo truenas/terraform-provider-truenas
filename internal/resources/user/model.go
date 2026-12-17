@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -188,6 +189,97 @@ type userAPI struct {
 	Builtin              bool            `json:"builtin"`
 	Immutable            bool            `json:"immutable"`
 	Local                bool            `json:"local"`
+}
+
+// serverGroupsKey is the private-state key under which the resource keeps
+// the secondary groups TrueNAS holds for the user beyond the configured
+// list: builtin_users for an SMB user, or anything granted on the box
+// itself. Read filters them out of state so they never show as drift (#14),
+// but user.update replaces the whole list, so an update that sent only the
+// configured groups silently removed them (#78). They are carried here and
+// merged back into every update. (#78)
+const serverGroupsKey = "user.server_groups"
+
+// privateData is the subset of privatestate.ProviderData these helpers use.
+type privateData interface {
+	GetKey(context.Context, string) ([]byte, diag.Diagnostics)
+	SetKey(context.Context, string, []byte) diag.Diagnostics
+}
+
+// listInt64s returns the elements of a known, non-null Int64 list, else nil.
+func listInt64s(ctx context.Context, l types.List) []int64 {
+	if l.IsNull() || l.IsUnknown() {
+		return nil
+	}
+	var out []int64
+	if d := l.ElementsAs(ctx, &out, false); d.HasError() {
+		return nil
+	}
+	return out
+}
+
+// extraGroups returns the groups in server that kept does not list, in
+// server order.
+func extraGroups(server, kept []int64) []int64 {
+	have := make(map[int64]bool, len(kept))
+	for _, g := range kept {
+		have[g] = true
+	}
+	var extra []int64
+	for _, g := range server {
+		if !have[g] {
+			extra = append(extra, g)
+		}
+	}
+	return extra
+}
+
+// mergeGroups returns configured followed by every extra it does not already
+// contain.
+func mergeGroups(configured, extras []int64) []int64 {
+	out := append([]int64{}, configured...)
+	have := make(map[int64]bool, len(out))
+	for _, g := range out {
+		have[g] = true
+	}
+	for _, g := range extras {
+		if !have[g] {
+			out = append(out, g)
+			have[g] = true
+		}
+	}
+	return out
+}
+
+// rememberServerGroups stores the groups the server holds beyond the model's
+// list.
+func rememberServerGroups(ctx context.Context, private privateData, api *userAPI, m *UserModel) diag.Diagnostics {
+	if private == nil || reflect.ValueOf(private).IsNil() {
+		return nil
+	}
+	extras := extraGroups(api.Groups, listInt64s(ctx, m.Groups))
+	b, err := json.Marshal(extras)
+	if err != nil {
+		return nil
+	}
+	return private.SetKey(ctx, serverGroupsKey, b)
+}
+
+// recallServerGroups reads what rememberServerGroups stored; nil when nothing
+// was stored (state written before this key existed).
+func recallServerGroups(ctx context.Context, private privateData) []int64 {
+	if private == nil || reflect.ValueOf(private).IsNil() {
+		return nil
+	}
+	raw, d := private.GetKey(ctx, serverGroupsKey)
+	if d.HasError() || len(raw) == 0 {
+		return nil
+	}
+	var extras []int64
+	if json.Unmarshal(raw, &extras) != nil {
+		return nil
+	}
+	return extras
 }
 
 // decodeGroupField decodes the "group" field embedded in a
