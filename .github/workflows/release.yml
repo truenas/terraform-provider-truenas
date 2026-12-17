@@ -32,7 +32,7 @@ jobs:
           go-version-file: 'go.mod'
           cache: true
       - name: Install syft (SBOM generation)
-        uses: anchore/sbom-action/download-syft@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
       # The signing key is handled by this repository's own script, not a
       # third-party action: import, preset the passphrase in gpg-agent, and
       # prove a test signature verifies before GoReleaser signs anything.
