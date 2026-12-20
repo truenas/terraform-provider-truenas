@@ -104,24 +104,80 @@ func (r *AppResource) getInstance(ctx context.Context, name string) (*appAPI, er
 	return &api, nil
 }
 
-// getInstanceSettled reads the app but waits for it to leave the transient
-// DEPLOYING state first (up to a timeout), so a read-back right after
-// create/update/start does not report running=false while the app is still
-// deploying and contradict a planned running=true. (#28)
-func (r *AppResource) getInstanceSettled(ctx context.Context, name string) (*appAPI, error) {
-	const timeout = 10 * time.Minute
+const (
+	settleTimeout  = 10 * time.Minute
+	settleInterval = 3 * time.Second
+	// settleStable is how long RUNNING must hold before an app that should
+	// run counts as running. While a container's restart policy brings it
+	// back after a failed start, TrueNAS reports RUNNING for a moment on each
+	// restart (about 1.5 s on 25.10 and 28.0, up to 6 s on 27.0, measured)
+	// between CRASHED, or STOPPED on 25.10.
+	settleStable = 15 * time.Second
+)
+
+// getInstanceSettled reads the app once it has settled, up to settleTimeout.
+// It always waits while the app is DEPLOYING (#28). When wantRunning it waits
+// until the app has been RUNNING for settleStable without interruption: a
+// container that exits during startup is restarted by its restart policy, and
+// reading the app back in that window contradicted a planned running = true
+// and failed the apply with "inconsistent result" although the change had gone
+// through (#79). An app not settled by the deadline is returned as read; the
+// callers report it.
+func (r *AppResource) getInstanceSettled(ctx context.Context, name string, wantRunning bool) (*appAPI, error) {
+	return settleApp(ctx, func(ctx context.Context) (*appAPI, error) { return r.getInstance(ctx, name) },
+		wantRunning, settleTimeout, settleInterval, settleStable)
+}
+
+// settleApp polls get until the app has settled (see getInstanceSettled),
+// the timeout passes or get fails.
+func settleApp(ctx context.Context, get func(context.Context) (*appAPI, error), wantRunning bool, timeout, interval, stable time.Duration) (*appAPI, error) {
 	deadline := time.Now().Add(timeout)
+	var runningSince time.Time
 	for {
-		api, err := r.getInstance(ctx, name)
-		if err != nil || api.State != "DEPLOYING" || time.Now().After(deadline) {
+		api, err := get(ctx)
+		if err != nil {
 			return api, err
+		}
+		now := time.Now()
+		switch {
+		case !wantRunning:
+			if api.State != "DEPLOYING" {
+				return api, nil
+			}
+		case api.State == "RUNNING":
+			if runningSince.IsZero() {
+				runningSince = now
+			}
+			if now.Sub(runningSince) >= stable {
+				return api, nil
+			}
+		default:
+			runningSince = time.Time{}
+		}
+		if now.After(deadline) {
+			return api, nil
 		}
 		select {
 		case <-ctx.Done():
 			return api, ctx.Err()
-		case <-time.After(5 * time.Second):
+		case <-time.After(interval):
 		}
 	}
+}
+
+// wantsRunning reports whether the plan asks for the app to run.
+func wantsRunning(m *AppModel) bool {
+	return !m.Running.IsNull() && !m.Running.IsUnknown() && m.Running.ValueBool()
+}
+
+// notRunningError is the diagnostic for an app that should run but is not
+// RUNNING once the wait is over. The change itself went through.
+func notRunningError(name, state, after string) (string, string) {
+	return "App not running after " + after,
+		fmt.Sprintf("The %s succeeded, but app %q reports state %s instead of RUNNING after waiting up to %s "+
+			"(running = true). Its containers may have failed to start: check the app's logs on TrueNAS "+
+			"(Apps, then the app's workload logs). Once it runs, a new plan shows no changes; while it does "+
+			"not, the next apply starts it again.", after, name, state, settleTimeout)
 }
 
 func (r *AppResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -152,7 +208,7 @@ func (r *AppResource) Create(ctx context.Context, req resource.CreateRequest, re
 	}
 
 	name := plan.Name.ValueString()
-	api, err := r.getInstanceSettled(ctx, name)
+	api, err := r.getInstanceSettled(ctx, name, wantsRunning(&plan))
 	if err != nil {
 		if client.IsNotFound(err) {
 			resp.Diagnostics.AddError("App create read-back failed", fmt.Sprintf("app %q was not found after creation (create may have failed silently): %s", name, err.Error()))
@@ -170,21 +226,22 @@ func (r *AppResource) Create(ctx context.Context, req resource.CreateRequest, re
 			resp.Diagnostics.AddError("Failed to stop app", err.Error())
 			return
 		}
-		api, err = r.getInstanceSettled(ctx, name)
+		api, err = r.getInstanceSettled(ctx, name, false)
 		if err != nil {
 			resp.Diagnostics.AddError("Read-back failed", err.Error())
 			return
 		}
 	}
 
-	// If the plan explicitly requests the app be running, and it is not
-	// currently running, start it and re-read.
-	if !plan.Running.IsNull() && !plan.Running.IsUnknown() && plan.Running.ValueBool() && api.State != "RUNNING" {
+	// If the plan explicitly requests the app be running and it is still
+	// STOPPED after the wait, start it and re-read. One that stayed CRASHED
+	// is not started again: that would not change the outcome.
+	if wantsRunning(&plan) && api.State == "STOPPED" {
 		if _, err := r.client.CallJob(ctx, "app.start", name); err != nil {
 			resp.Diagnostics.AddError("Failed to start app", err.Error())
 			return
 		}
-		api, err = r.getInstanceSettled(ctx, name)
+		api, err = r.getInstanceSettled(ctx, name, true)
 		if err != nil {
 			resp.Diagnostics.AddError("Read-back failed", err.Error())
 			return
@@ -194,9 +251,17 @@ func (r *AppResource) Create(ctx context.Context, req resource.CreateRequest, re
 	// values/custom_compose_config_string/catalog_app are never echoed back
 	// by the API (write-only). responseToModel does not touch them, so the
 	// plan's values are preserved in state as-is.
+	wanted := wantsRunning(&plan)
 	responseToModel(api, &plan)
 	resp.Diagnostics.Append(listing.SetIdentity(ctx, resp.Identity, plan.ID.ValueString())...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+	// The app exists: its state is saved above so it is not orphaned, and
+	// the error marks it for attention instead of a misleading
+	// "inconsistent result".
+	if wanted && api.State != "RUNNING" {
+		summary, detail := notRunningError(name, api.State, "create")
+		resp.Diagnostics.AddError(summary, detail)
+	}
 }
 
 func (r *AppResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -352,7 +417,8 @@ func (r *AppResource) Update(ctx context.Context, req resource.UpdateRequest, re
 		}
 	}
 
-	api, err := r.getInstanceSettled(ctx, name)
+	wanted := wantsRunning(&plan)
+	api, err := r.getInstanceSettled(ctx, name, wanted)
 	if err != nil {
 		resp.Diagnostics.AddError("Read-back failed", err.Error())
 		return
@@ -361,6 +427,10 @@ func (r *AppResource) Update(ctx context.Context, req resource.UpdateRequest, re
 	responseToModel(api, &plan)
 	resp.Diagnostics.Append(listing.SetIdentity(ctx, resp.Identity, plan.ID.ValueString())...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+	if wanted && api.State != "RUNNING" {
+		summary, detail := notRunningError(name, api.State, "update")
+		resp.Diagnostics.AddError(summary, detail)
+	}
 }
 
 func (r *AppResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

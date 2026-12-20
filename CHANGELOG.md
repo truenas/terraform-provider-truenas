@@ -6,6 +6,30 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [1.11.1] - 2026-12-20
+
+### Fixed
+- **`truenas_app`: an app that crashes briefly while starting no longer fails
+  the apply with "inconsistent result"**
+  ([#79](https://github.com/truenas/terraform-provider-truenas/issues/79)).
+  When a container exits during startup, its restart policy brings it back
+  and TrueNAS reports the app `CRASHED` in between. Create and update read the
+  app back as soon as it left `DEPLOYING` (#28), so a crash in that window
+  came back as `running = false` and `state = CRASHED` and failed the apply,
+  although the change had gone through. TrueNAS also reports `RUNNING` for a
+  moment on each restart, and on 25.10 shows `STOPPED` instead of `CRASHED`
+  between restarts. With `running = true` the provider now waits, up to the
+  same 10 minutes, until the app has been `RUNNING` for 15 seconds without
+  interruption. An app that still is not running then fails with an error
+  that names it and its state, and its state is saved, so the next apply
+  starts it again.
+
+### Changed
+- GitHub releases now carry release notes: the release workflow takes the
+  version's section of this file (`scripts/release-notes.sh`) and fails when
+  it is missing or empty. Releases v1.6.1 through v1.11.0, which went out
+  with empty notes, were backfilled from their sections.
+
 ## [1.11.0] - 2026-12-17
 
 ### Added
@@ -1657,5 +1681,7 @@ Release process:
 1. Move the Unreleased entries under a new "## [X.Y.Z] - YYYY-MM-DD" heading.
 2. Commit, then tag: git tag vX.Y.Z && git push origin vX.Y.Z
 3. The release workflow builds, signs, and publishes the archives the
-   Terraform Registry ingests.
+   Terraform Registry ingests. The GitHub release notes are the
+   "## [X.Y.Z]" section above (scripts/release-notes.sh); the release fails
+   when that section is missing or empty.
 -->
