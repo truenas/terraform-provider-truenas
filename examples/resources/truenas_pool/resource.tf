@@ -31,6 +31,41 @@ resource "truenas_pool" "tank" {
   }
 }
 
+# An encrypted pool (#80). Encryption is set when the pool is created and
+# cannot be changed afterwards; the provider refuses such a change at plan
+# time rather than recreate the pool. Every dataset on it is encrypted unless
+# created otherwise.
+#
+# encryption_generate_key = true is what the TrueNAS UI does: TrueNAS makes the
+# key and keeps it in its own configuration database, so the pool unlocks at
+# boot. That is the only copy. Export the key (Storage > the pool > Export
+# Key) and store it somewhere safe; without it the pool cannot be imported
+# into another system or after a reinstall.
+#
+# Instead, encryption_key takes your own 64-character hex key, or
+# encryption_passphrase a passphrase that TrueNAS does not store; a
+# passphrase pool stays locked after every reboot until someone unlocks it.
+# Both are write-only and never written to state.
+resource "truenas_pool" "vault" {
+  name                    = "vault"
+  encryption              = true
+  encryption_generate_key = true
+  topology = {
+    data = [
+      { type = "MIRROR", disks = ["WD-WCC7K9MNOPQ4", "WD-WCC7KARSTUV5"] },
+    ]
+  }
+
+  # Read back after apply:
+  #   encryption_algorithm = "AES-256-GCM"
+  #   key_format           = "HEX"
+  #   locked               = false
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
 # Datasets managed alongside the pool should build their name from the pool
 # resource, so Terraform creates the pool before its datasets rather than
 # racing them. See the truenas_dataset example for the full pattern.

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/truenas/terraform-provider-truenas/internal/client"
 	"github.com/truenas/terraform-provider-truenas/internal/listing"
@@ -21,6 +22,7 @@ import (
 var _ resource.Resource = &PoolResource{}
 var _ resource.ResourceWithImportState = &PoolResource{}
 var _ resource.ResourceWithModifyPlan = &PoolResource{}
+var _ resource.ResourceWithValidateConfig = &PoolResource{}
 var _ resource.ResourceWithIdentity = &PoolResource{}
 
 // PoolResource manages a ZFS pool via the TrueNAS WebSocket API.
@@ -103,8 +105,14 @@ func (r *PoolResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRe
 	// disks/type) to any value other than the config value when there is no
 	// prior state to normalize against. Create stores the planned (config-form)
 	// topology verbatim so applied == planned; the first Read canonicalizes it,
-	// and subsequent plans reconcile against that state here.
+	// and subsequent plans reconcile against that state here. The encryption
+	// options are checked against this TrueNAS release, which config
+	// validation cannot see: the algorithm with the check truenas_dataset and
+	// truenas_zvol share (26.0+ always use AES-256-GCM; it skips a value
+	// already in state), and the PBKDF2 minimum on create.
+	resp.Diagnostics.Append(dataset.CheckEncryptionAlgorithm(ctx, r.client, req)...)
 	if req.State.Raw.IsNull() {
+		r.checkPBKDF2ForRelease(ctx, &plan, &resp.Diagnostics)
 		return
 	}
 	var state PoolModel
@@ -147,7 +155,144 @@ func (r *PoolResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRe
 		)
 	}
 
+	resp.Diagnostics.Append(encryptionChanges(&plan, &state)...)
+
 	resp.Diagnostics.Append(resp.Plan.Set(ctx, &plan)...)
+}
+
+// encryptionChanges refuses a change to the pool's encryption settings, which
+// are fixed when the pool is created: applying one would mean destroying and
+// recreating the pool. A setting is compared only when both the plan and the
+// state know it; generate_key is null in state after an import (the API does
+// not report it), and setting it then only records it. The write-only key and
+// passphrase cannot be compared and are used at creation only.
+func encryptionChanges(plan, state *PoolModel) diag.Diagnostics {
+	var diags diag.Diagnostics
+	refuse := func(attrName, from, to string) {
+		diags.AddAttributeError(path.Root(attrName),
+			"Pool encryption cannot be changed in place",
+			fmt.Sprintf("%s is %s on the existing pool %q but the configuration asks for %s. A pool's "+
+				"encryption is set when it is created; changing it would mean destroying and recreating "+
+				"the pool, erasing all of its data, so this provider will not do it. Revert the setting, "+
+				"or destroy the pool deliberately with `terraform destroy` first. Encrypted datasets can "+
+				"still be created on an unencrypted pool with truenas_dataset.",
+				attrName, from, state.Name.ValueString(), to))
+	}
+	if known(plan.Encryption) && known(state.Encryption) && !plan.Encryption.Equal(state.Encryption) {
+		refuse("encryption", state.Encryption.String(), plan.Encryption.String())
+	}
+	if known(plan.EncryptionGenerateKey) && known(state.EncryptionGenerateKey) &&
+		!plan.EncryptionGenerateKey.Equal(state.EncryptionGenerateKey) {
+		refuse("encryption_generate_key", state.EncryptionGenerateKey.String(), plan.EncryptionGenerateKey.String())
+	}
+	if known(plan.EncryptionAlgorithm) && known(state.EncryptionAlgorithm) &&
+		!strings.EqualFold(plan.EncryptionAlgorithm.ValueString(), state.EncryptionAlgorithm.ValueString()) {
+		refuse("encryption_algorithm", state.EncryptionAlgorithm.String(), plan.EncryptionAlgorithm.String())
+	}
+	if known(plan.EncryptionPBKDF2Iters) && known(state.EncryptionPBKDF2Iters) &&
+		!plan.EncryptionPBKDF2Iters.Equal(state.EncryptionPBKDF2Iters) {
+		refuse("encryption_pbkdf2iters", state.EncryptionPBKDF2Iters.String(), plan.EncryptionPBKDF2Iters.String())
+	}
+	return diags
+}
+
+// checkPBKDF2ForRelease rejects, at plan time, a PBKDF2 iteration count below
+// this release's minimum: 100000 on 25.10, 1300000 on 27.0 and 28.0 (read from
+// the middleware's pool.create schema). 26.0 was not available to check, so it
+// gets 25.10's limit and pool.create validates the rest. A version lookup
+// failure skips the check.
+func (r *PoolResource) checkPBKDF2ForRelease(ctx context.Context, plan *PoolModel, diags *diag.Diagnostics) {
+	if !known(plan.EncryptionPBKDF2Iters) {
+		return
+	}
+	is27, err := r.client.VersionAtLeast(ctx, 27, 0)
+	if err != nil {
+		return
+	}
+	diags.Append(pbkdf2ReleaseErrors(plan, is27)...)
+}
+
+// pbkdf2ReleaseErrors is checkPBKDF2ForRelease's decision, split out for unit
+// tests.
+func pbkdf2ReleaseErrors(plan *PoolModel, is27 bool) diag.Diagnostics {
+	var diags diag.Diagnostics
+	if !known(plan.EncryptionPBKDF2Iters) {
+		return diags
+	}
+	minIters := int64(100000)
+	if is27 {
+		minIters = 1300000
+	}
+	if plan.EncryptionPBKDF2Iters.ValueInt64() < minIters {
+		diags.AddAttributeError(path.Root("encryption_pbkdf2iters"),
+			"PBKDF2 iterations below this TrueNAS release's minimum",
+			fmt.Sprintf("This TrueNAS release needs encryption_pbkdf2iters of at least %d; the "+
+				"configuration asks for %d.", minIters, plan.EncryptionPBKDF2Iters.ValueInt64()))
+	}
+	return diags
+}
+
+// ValidateConfig checks the encryption inputs the way pool.create does, so a
+// bad combination fails at plan time with the attribute named: the options
+// need encryption = true, and an encrypted pool needs exactly one of
+// encryption_generate_key = true, encryption_key or encryption_passphrase
+// (pbkdf2iters only with a passphrase). Unknown values skip the check that
+// depends on them.
+func (r *PoolResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	var cfg PoolModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &cfg)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	resp.Diagnostics.Append(validateEncryptionConfig(&cfg)...)
+}
+
+func validateEncryptionConfig(cfg *PoolModel) diag.Diagnostics {
+	var diags diag.Diagnostics
+	if cfg.Encryption.IsUnknown() {
+		return diags
+	}
+	encrypted := cfg.Encryption.ValueBool()
+	genKey := known(cfg.EncryptionGenerateKey) && cfg.EncryptionGenerateKey.ValueBool()
+	inputs := []struct {
+		name string
+		set  bool
+	}{
+		{"encryption_generate_key", genKey},
+		{"encryption_key", !cfg.EncryptionKey.IsNull()},
+		{"encryption_passphrase", !cfg.EncryptionPassphrase.IsNull()},
+		{"encryption_algorithm", !cfg.EncryptionAlgorithm.IsNull()},
+		{"encryption_pbkdf2iters", !cfg.EncryptionPBKDF2Iters.IsNull()},
+	}
+	if !encrypted {
+		for _, in := range inputs {
+			if in.set {
+				diags.AddAttributeError(path.Root(in.name), "Encryption option without encryption",
+					in.name+" only applies to an encrypted pool. Set encryption = true, or remove "+in.name+".")
+			}
+		}
+		return diags
+	}
+	if cfg.EncryptionGenerateKey.IsUnknown() || cfg.EncryptionKey.IsUnknown() || cfg.EncryptionPassphrase.IsUnknown() {
+		return diags
+	}
+	n := 0
+	for _, in := range inputs[:3] {
+		if in.set {
+			n++
+		}
+	}
+	if n != 1 {
+		diags.AddAttributeError(path.Root("encryption"), "Encrypted pool needs one key source",
+			fmt.Sprintf("An encrypted pool needs exactly one of encryption_generate_key = true, encryption_key "+
+				"or encryption_passphrase; the configuration sets %d.", n))
+	}
+	if !cfg.EncryptionPBKDF2Iters.IsNull() && cfg.EncryptionPassphrase.IsNull() {
+		diags.AddAttributeError(path.Root("encryption_pbkdf2iters"), "PBKDF2 iterations without a passphrase",
+			"encryption_pbkdf2iters only applies to passphrase encryption. Set encryption_passphrase, or "+
+				"remove encryption_pbkdf2iters.")
+	}
+	return diags
 }
 
 // topologyChanged reports whether a reconciled plan topology differs from state
@@ -168,12 +313,26 @@ func (r *PoolResource) Create(ctx context.Context, req resource.CreateRequest, r
 		return
 	}
 
+	// The write-only key/passphrase are only in the config, never the plan.
+	var cfg PoolModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &cfg)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	res := r.diskResolver(ctx)
 	payload, diags := plan.apiPayload(ctx, res)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	fixedAlgorithm, verr := r.client.VersionAtLeast(ctx, 27, 0)
+	if verr != nil {
+		resp.Diagnostics.AddError("Could not read the TrueNAS version", verr.Error())
+		return
+	}
+	injectPoolEncryption(payload, cfg.EncryptionKey, cfg.EncryptionPassphrase, fixedAlgorithm)
+	sentPassphrase := known(cfg.EncryptionPassphrase) && cfg.EncryptionPassphrase.ValueString() != ""
 
 	raw, err := r.client.CallJob(ctx, "pool.create", payload)
 	if err != nil {
@@ -218,7 +377,7 @@ func (r *PoolResource) Create(ctx context.Context, req resource.CreateRequest, r
 		return
 	}
 	plan.Topology = applyPlannedTopology(plannedTopo, plan.Topology)
-	r.applyRootProps(ctx, plan.Name.ValueString(), &plan, &resp.Diagnostics)
+	r.applyRootProps(ctx, plan.Name.ValueString(), &plan, sentPassphrase, &resp.Diagnostics)
 	resp.Diagnostics.Append(listing.SetIdentity(ctx, resp.Identity, plan.ID.ValueInt64())...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
@@ -226,19 +385,27 @@ func (r *PoolResource) Create(ctx context.Context, req resource.CreateRequest, r
 // applyRootProps reads the pool's root dataset and sets the model's
 // deduplication/checksum (which pool.query returns as null). A failure is
 // non-fatal: the pool itself is fine, so it is surfaced as a warning.
-func (r *PoolResource) applyRootProps(ctx context.Context, poolName string, m *PoolModel, diags *diag.Diagnostics) {
+//
+// It also reads the root dataset's encryption (#80). When the read fails,
+// values still unknown on the create path are settled from the create request
+// (see resolveUnknownRootProps); sentPassphrase says whether that request
+// carried a passphrase. On Read nothing is unknown and state keeps its values.
+func (r *PoolResource) applyRootProps(ctx context.Context, poolName string, m *PoolModel, sentPassphrase bool, diags *diag.Diagnostics) {
 	raw, err := r.client.CallRead(ctx, "pool.dataset.get_instance", poolName)
 	if err != nil {
 		diags.AddWarning("Could not read pool root-dataset properties",
-			fmt.Sprintf("deduplication/checksum for pool %q could not be read: %v", poolName, err))
+			fmt.Sprintf("deduplication, checksum and encryption for pool %q could not be read: %v", poolName, err))
+		m.resolveUnknownRootProps(sentPassphrase)
 		return
 	}
 	var rp rootDatasetProps
 	if err := json.Unmarshal(raw, &rp); err != nil {
 		diags.AddWarning("Could not parse pool root-dataset properties", err.Error())
+		m.resolveUnknownRootProps(sentPassphrase)
 		return
 	}
 	m.Deduplication, m.Checksum = rootPropsToValues(&rp)
+	m.setRootEncryption(rp.encryptionValues())
 }
 
 func (r *PoolResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -268,7 +435,7 @@ func (r *PoolResource) Read(ctx context.Context, req resource.ReadRequest, resp 
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	r.applyRootProps(ctx, state.Name.ValueString(), &state, &resp.Diagnostics)
+	r.applyRootProps(ctx, state.Name.ValueString(), &state, false, &resp.Diagnostics)
 	// force_destroy is provider-only: pre-1.6.2 state and imports have it null,
 	// which reads as false (an import never grants it).
 	state.ForceDestroy = dataset.ForceDestroyOrFalse(state.ForceDestroy)
@@ -394,7 +561,7 @@ func (r *PoolResource) ImportState(ctx context.Context, req resource.ImportState
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	r.applyRootProps(ctx, state.Name.ValueString(), &state, &resp.Diagnostics)
+	r.applyRootProps(ctx, state.Name.ValueString(), &state, false, &resp.Diagnostics)
 	// force_destroy is provider-only: pre-1.6.2 state and imports have it null,
 	// which reads as false (an import never grants it).
 	state.ForceDestroy = dataset.ForceDestroyOrFalse(state.ForceDestroy)

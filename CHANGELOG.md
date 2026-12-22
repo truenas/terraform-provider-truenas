@@ -6,6 +6,34 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-22
+
+### Added
+- **`truenas_pool`: create encrypted pools**
+  ([#80](https://github.com/truenas/terraform-provider-truenas/issues/80)).
+  New attributes `encryption`, `encryption_generate_key`, `encryption_key`,
+  `encryption_passphrase`, `encryption_algorithm` and
+  `encryption_pbkdf2iters` pass TrueNAS's pool encryption options to
+  `pool.create`, the same choice the TrueNAS UI offers when it creates a pool.
+  `encryption_key` and `encryption_passphrase` are write-only and never stored
+  in state. The pool's root dataset is read back into `encryption`,
+  `encryption_algorithm`, `encryption_pbkdf2iters`, `key_format` and
+  `locked`, which the `truenas_pool` data source now reports too. Encryption
+  is fixed when a pool is created: a later change is refused at plan time
+  rather than destroying and recreating the pool. As with `truenas_dataset`,
+  TrueNAS 26.0 and later always use AES-256-GCM and another algorithm is
+  refused at plan time; 27.0 and later also need at least 1,300,000 PBKDF2
+  iterations for a passphrase (25.10: 100,000).
+
+### Fixed
+- **GitHub release notes are filled in by the release job.** v1.11.1 was
+  published with an empty release body: `.goreleaser.yml` had
+  `changelog: disable: true`, and GoReleaser only reads the `--release-notes`
+  file inside the changelog step it was told to skip. The setting is gone, and
+  a new release step (`scripts/check-release-notes.sh`) fails the job when the
+  published body does not match the version's CHANGELOG.md section. The
+  v1.11.1 notes were added by hand.
+
 ## [1.11.1] - 2026-12-20
 
 ### Fixed

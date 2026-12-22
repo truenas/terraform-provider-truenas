@@ -4,6 +4,8 @@
 package pool
 
 import (
+	"regexp"
+
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	dschema "github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -107,6 +109,84 @@ func resourceSchema() schema.Schema {
 					stringplanmodifier.UseStateForUnknown(),
 				},
 			},
+			// Encryption of the pool's root dataset (#80). All of it is fixed
+			// at pool.create: none is RequiresReplace, because replacing a pool
+			// erases it; ModifyPlan refuses a real change instead, like name
+			// and topology. Read back from the root dataset.
+			"encryption": schema.BoolAttribute{
+				Optional: true,
+				Computed: true,
+				Description: "Create the pool with an encrypted root dataset, so every dataset on it is encrypted " +
+					"unless created otherwise. Needs exactly one of `encryption_generate_key`, `encryption_key` or " +
+					"`encryption_passphrase`. Set at creation only: a later change is refused at plan time rather " +
+					"than destroying the pool. Reads back whether the root dataset is encrypted.",
+				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
+			},
+			"encryption_generate_key": schema.BoolAttribute{
+				Optional: true,
+				Description: "Have TrueNAS generate the encryption key and store it in its own configuration " +
+					"database, which is what the TrueNAS UI does. The key then exists only on that system: " +
+					"export it (Storage > pool > Export Key in the UI) and keep it somewhere safe, or the pool " +
+					"cannot be imported elsewhere or after a reinstall. Set at creation only. Not read back, so " +
+					"it is null after an import.",
+			},
+			"encryption_key": schema.StringAttribute{
+				Optional:  true,
+				Sensitive: true,
+				WriteOnly: true,
+				Description: "64-character hex key for key-based encryption. TrueNAS stores it in its " +
+					"configuration database and unlocks the pool with it at boot. Write-only: never stored in " +
+					"state or plan. Used at creation only.",
+				Validators: []validator.String{stringvalidator.RegexMatches(hexKeyRE, "must be 64 hexadecimal characters")},
+			},
+			"encryption_passphrase": schema.StringAttribute{
+				Optional:  true,
+				Sensitive: true,
+				WriteOnly: true,
+				Description: "Passphrase for passphrase-based encryption (at least 8 characters). TrueNAS does " +
+					"not store it: the pool stays locked after every reboot until it is unlocked in the UI or " +
+					"API, and apps, shares and the system dataset cannot use it while locked. Write-only: never " +
+					"stored in state or plan. Used at creation only.",
+				Validators: []validator.String{stringvalidator.LengthAtLeast(8)},
+			},
+			"encryption_algorithm": schema.StringAttribute{
+				Optional: true,
+				Computed: true,
+				Description: "Encryption algorithm. TrueNAS 25.10 accepts AES-128-CCM, AES-192-CCM, AES-256-CCM, " +
+					"AES-128-GCM, AES-192-GCM or AES-256-GCM (default AES-256-GCM). TrueNAS 26.0 and later " +
+					"always use AES-256-GCM, so any other value is refused at plan time there. Set at creation only; reads " +
+					"back from the root dataset (null when the pool is not encrypted).",
+				Validators: []validator.String{stringvalidator.OneOf(encryptionAlgorithms...)},
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"encryption_pbkdf2iters": schema.Int64Attribute{
+				Optional: true,
+				Computed: true,
+				Description: "PBKDF2 iterations used to derive the key from `encryption_passphrase`; only valid " +
+					"with a passphrase. TrueNAS 25.10 accepts 100000 or more (default 350000); 27.0 and later " +
+					"accept 1300000 or more (default 1300000). Set at creation only; reads back from the root " +
+					"dataset (null unless the pool uses a passphrase).",
+				PlanModifiers: []planmodifier.Int64{
+					int64planmodifier.UseStateForUnknown(),
+				},
+			},
+			"key_format": schema.StringAttribute{
+				Computed:    true,
+				Description: "Encryption key format of the root dataset: HEX or PASSPHRASE (null when not encrypted).",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"locked": schema.BoolAttribute{
+				Computed: true,
+				Description: "Whether the pool's encrypted root dataset is locked. A passphrase-encrypted pool " +
+					"is locked after every reboot until unlocked; Terraform does not unlock it.",
+				// Changes only out of band (reboot, lock/unlock in TrueNAS),
+				// which Read picks up; an apply never changes it.
+				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
+			},
 			// These pure-Computed attributes carry UseStateForUnknown so a plan
 			// that makes no real change keeps their known state values instead
 			// of proposing them as "(known after apply)". Without it, any
@@ -134,6 +214,19 @@ func resourceSchema() schema.Schema {
 		},
 	}
 }
+
+// encryptionAlgorithms are the values pool.create's encryption_options.algorithm
+// accepts on TrueNAS 25.10. 26.0 ignores the option and 27.0 removed it; both
+// always use defaultEncryptionAlgorithm.
+var encryptionAlgorithms = []string{
+	"AES-128-CCM", "AES-192-CCM", "AES-256-CCM", "AES-128-GCM", "AES-192-GCM", "AES-256-GCM",
+}
+
+const defaultEncryptionAlgorithm = "AES-256-GCM"
+
+// hexKeyRE matches the 64-character hex key pool.create takes as
+// encryption_options.key.
+var hexKeyRE = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 
 // poolResourceDesc, vdevTypeDesc and disksDesc document the pool resource and
 // its topology fields, including the data-safety contract and the
@@ -201,13 +294,21 @@ func datasourceSchema() dschema.Schema {
 			"autotrim":      dschema.BoolAttribute{Computed: true},
 			"deduplication": dschema.StringAttribute{Computed: true},
 			"checksum":      dschema.StringAttribute{Computed: true},
-			"guid":          dschema.StringAttribute{Computed: true},
-			"status":        dschema.StringAttribute{Computed: true},
-			"healthy":       dschema.BoolAttribute{Computed: true},
-			"path":          dschema.StringAttribute{Computed: true},
-			"size":          dschema.Int64Attribute{Computed: true},
-			"free":          dschema.Int64Attribute{Computed: true},
-			"allocated":     dschema.Int64Attribute{Computed: true},
+			"encryption":    dschema.BoolAttribute{Computed: true, Description: "Whether the pool's root dataset is encrypted."},
+			"encryption_algorithm": dschema.StringAttribute{Computed: true,
+				Description: "Encryption algorithm of the root dataset (null when not encrypted)."},
+			"encryption_pbkdf2iters": dschema.Int64Attribute{Computed: true,
+				Description: "PBKDF2 iterations of a passphrase-encrypted root dataset (null otherwise)."},
+			"key_format": dschema.StringAttribute{Computed: true,
+				Description: "Encryption key format of the root dataset: HEX or PASSPHRASE (null when not encrypted)."},
+			"locked":    dschema.BoolAttribute{Computed: true, Description: "Whether the encrypted root dataset is locked."},
+			"guid":      dschema.StringAttribute{Computed: true},
+			"status":    dschema.StringAttribute{Computed: true},
+			"healthy":   dschema.BoolAttribute{Computed: true},
+			"path":      dschema.StringAttribute{Computed: true},
+			"size":      dschema.Int64Attribute{Computed: true},
+			"free":      dschema.Int64Attribute{Computed: true},
+			"allocated": dschema.Int64Attribute{Computed: true},
 		},
 	}
 }

@@ -25,10 +25,15 @@ Fetches a TrueNAS ZFS pool by name.
 - `autotrim` (Boolean)
 - `checksum` (String)
 - `deduplication` (String)
+- `encryption` (Boolean) Whether the pool's root dataset is encrypted.
+- `encryption_algorithm` (String) Encryption algorithm of the root dataset (null when not encrypted).
+- `encryption_pbkdf2iters` (Number) PBKDF2 iterations of a passphrase-encrypted root dataset (null otherwise).
 - `free` (Number)
 - `guid` (String)
 - `healthy` (Boolean)
 - `id` (Number) The ID of this resource.
+- `key_format` (String) Encryption key format of the root dataset: HEX or PASSPHRASE (null when not encrypted).
+- `locked` (Boolean) Whether the encrypted root dataset is locked.
 - `path` (String)
 - `size` (Number)
 - `status` (String)

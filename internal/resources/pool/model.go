@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
@@ -69,13 +70,23 @@ type PoolModel struct {
 	// root dataset (pool.query returns null for them). See readRootProps.
 	Deduplication types.String `tfsdk:"deduplication"`
 	Checksum      types.String `tfsdk:"checksum"`
-	GUID          types.String `tfsdk:"guid"`
-	Status        types.String `tfsdk:"status"`
-	Healthy       types.Bool   `tfsdk:"healthy"`
-	Path          types.String `tfsdk:"path"`
-	Size          types.Int64  `tfsdk:"size"`
-	Free          types.Int64  `tfsdk:"free"`
-	Allocated     types.Int64  `tfsdk:"allocated"`
+	// Root-dataset encryption, fixed at pool.create (#80). The generate-key
+	// flag and the write-only key/passphrase are not read back.
+	Encryption            types.Bool   `tfsdk:"encryption"`
+	EncryptionGenerateKey types.Bool   `tfsdk:"encryption_generate_key"`
+	EncryptionKey         types.String `tfsdk:"encryption_key"`
+	EncryptionPassphrase  types.String `tfsdk:"encryption_passphrase"`
+	EncryptionAlgorithm   types.String `tfsdk:"encryption_algorithm"`
+	EncryptionPBKDF2Iters types.Int64  `tfsdk:"encryption_pbkdf2iters"`
+	KeyFormat             types.String `tfsdk:"key_format"`
+	Locked                types.Bool   `tfsdk:"locked"`
+	GUID                  types.String `tfsdk:"guid"`
+	Status                types.String `tfsdk:"status"`
+	Healthy               types.Bool   `tfsdk:"healthy"`
+	Path                  types.String `tfsdk:"path"`
+	Size                  types.Int64  `tfsdk:"size"`
+	Free                  types.Int64  `tfsdk:"free"`
+	Allocated             types.Int64  `tfsdk:"allocated"`
 }
 
 // PoolDataSourceModel is the Terraform state model for the truenas_pool
@@ -84,19 +95,24 @@ type PoolModel struct {
 // resource, this model must represent that with a nullable types.Object
 // rather than a bare struct.
 type PoolDataSourceModel struct {
-	ID            types.Int64  `tfsdk:"id"`
-	Name          types.String `tfsdk:"name"`
-	Topology      types.Object `tfsdk:"topology"`
-	AutoTrim      types.Bool   `tfsdk:"autotrim"`
-	Deduplication types.String `tfsdk:"deduplication"`
-	Checksum      types.String `tfsdk:"checksum"`
-	GUID          types.String `tfsdk:"guid"`
-	Status        types.String `tfsdk:"status"`
-	Healthy       types.Bool   `tfsdk:"healthy"`
-	Path          types.String `tfsdk:"path"`
-	Size          types.Int64  `tfsdk:"size"`
-	Free          types.Int64  `tfsdk:"free"`
-	Allocated     types.Int64  `tfsdk:"allocated"`
+	ID                    types.Int64  `tfsdk:"id"`
+	Name                  types.String `tfsdk:"name"`
+	Topology              types.Object `tfsdk:"topology"`
+	AutoTrim              types.Bool   `tfsdk:"autotrim"`
+	Deduplication         types.String `tfsdk:"deduplication"`
+	Checksum              types.String `tfsdk:"checksum"`
+	Encryption            types.Bool   `tfsdk:"encryption"`
+	EncryptionAlgorithm   types.String `tfsdk:"encryption_algorithm"`
+	EncryptionPBKDF2Iters types.Int64  `tfsdk:"encryption_pbkdf2iters"`
+	KeyFormat             types.String `tfsdk:"key_format"`
+	Locked                types.Bool   `tfsdk:"locked"`
+	GUID                  types.String `tfsdk:"guid"`
+	Status                types.String `tfsdk:"status"`
+	Healthy               types.Bool   `tfsdk:"healthy"`
+	Path                  types.String `tfsdk:"path"`
+	Size                  types.Int64  `tfsdk:"size"`
+	Free                  types.Int64  `tfsdk:"free"`
+	Allocated             types.Int64  `tfsdk:"allocated"`
 }
 
 // poolAPI is the wire-format response from TrueNAS pool methods.
@@ -672,7 +688,49 @@ func (m *PoolModel) apiPayload(ctx context.Context, res *diskResolver) (map[stri
 	if !m.Checksum.IsNull() && !m.Checksum.IsUnknown() {
 		p["checksum"] = strings.ToUpper(m.Checksum.ValueString())
 	}
+	// Encryption (#80). Only the non-secret options are built here; Create
+	// adds the write-only key/passphrase from the config (they are never in
+	// the plan) and drops algorithm on 27.0+ (see injectPoolEncryption).
+	if known(m.Encryption) && m.Encryption.ValueBool() {
+		p["encryption"] = true
+		eo := map[string]any{}
+		if known(m.EncryptionGenerateKey) {
+			eo["generate_key"] = m.EncryptionGenerateKey.ValueBool()
+		}
+		if known(m.EncryptionAlgorithm) && m.EncryptionAlgorithm.ValueString() != "" {
+			eo["algorithm"] = strings.ToUpper(m.EncryptionAlgorithm.ValueString())
+		}
+		if known(m.EncryptionPBKDF2Iters) {
+			eo["pbkdf2iters"] = m.EncryptionPBKDF2Iters.ValueInt64()
+		}
+		p["encryption_options"] = eo
+	}
 	return p, diags
+}
+
+// known reports whether a value is set and known.
+func known(v attr.Value) bool { return !v.IsNull() && !v.IsUnknown() }
+
+// injectPoolEncryption completes the encryption_options of a pool.create
+// payload: it adds the write-only key/passphrase from the config, and on
+// TrueNAS 27.0+ (fixedAlgorithm) removes algorithm, which those releases
+// reject ("Extra inputs are not permitted") because the algorithm is always
+// AES-256-GCM. ModifyPlan has already refused any other algorithm on 26.0+
+// (dataset.CheckEncryptionAlgorithm).
+func injectPoolEncryption(payload map[string]any, key, passphrase types.String, fixedAlgorithm bool) {
+	eo, ok := payload["encryption_options"].(map[string]any)
+	if !ok {
+		return
+	}
+	if known(key) && key.ValueString() != "" {
+		eo["key"] = key.ValueString()
+	}
+	if known(passphrase) && passphrase.ValueString() != "" {
+		eo["passphrase"] = passphrase.ValueString()
+	}
+	if fixedAlgorithm {
+		delete(eo, "algorithm")
+	}
 }
 
 // rootDatasetProps is the subset of pool.dataset.get_instance (on the pool's
@@ -687,6 +745,113 @@ type rootDatasetProps struct {
 		Value  *string `json:"value"`
 		Source string  `json:"source"`
 	} `json:"checksum"`
+	// Encryption of the root dataset. The property objects carry an
+	// upper-case "value" (AES-256-GCM, HEX, PASSPHRASE); pbkdf2iters is a
+	// string and reads "0" for a key-based root. Shape checked live on 25.10,
+	// 27.0 and 28.0.
+	Encrypted           bool `json:"encrypted"`
+	Locked              bool `json:"locked"`
+	EncryptionAlgorithm struct {
+		Value *string `json:"value"`
+	} `json:"encryption_algorithm"`
+	KeyFormat struct {
+		Value *string `json:"value"`
+	} `json:"key_format"`
+	PBKDF2Iters struct {
+		Value *string `json:"value"`
+	} `json:"pbkdf2iters"`
+}
+
+// rootEncryption is the root dataset's encryption as Terraform values.
+type rootEncryption struct {
+	Encryption  types.Bool
+	Algorithm   types.String
+	PBKDF2Iters types.Int64
+	KeyFormat   types.String
+	Locked      types.Bool
+}
+
+// encryptionValues converts a root-dataset read into Terraform values: the
+// algorithm and key format are null on an unencrypted pool, and pbkdf2iters
+// is null unless the key format is PASSPHRASE (a hex key reads "0").
+func (rp *rootDatasetProps) encryptionValues() rootEncryption {
+	out := rootEncryption{
+		Encryption:  types.BoolValue(rp.Encrypted),
+		Algorithm:   types.StringNull(),
+		PBKDF2Iters: types.Int64Null(),
+		KeyFormat:   types.StringNull(),
+		Locked:      types.BoolValue(rp.Locked),
+	}
+	if !rp.Encrypted {
+		return out
+	}
+	if v := rp.EncryptionAlgorithm.Value; v != nil && *v != "" {
+		out.Algorithm = types.StringValue(strings.ToUpper(*v))
+	}
+	if v := rp.KeyFormat.Value; v != nil && *v != "" {
+		out.KeyFormat = types.StringValue(strings.ToUpper(*v))
+	}
+	if out.KeyFormat.ValueString() == "PASSPHRASE" && rp.PBKDF2Iters.Value != nil {
+		if n, err := strconv.ParseInt(*rp.PBKDF2Iters.Value, 10, 64); err == nil && n > 0 {
+			out.PBKDF2Iters = types.Int64Value(n)
+		}
+	}
+	return out
+}
+
+// setRootEncryption copies e into the resource model. The generate-key flag
+// and the write-only key/passphrase are not returned by the API and keep
+// their config/plan values.
+func (m *PoolModel) setRootEncryption(e rootEncryption) {
+	m.Encryption = e.Encryption
+	m.EncryptionAlgorithm = e.Algorithm
+	m.EncryptionPBKDF2Iters = e.PBKDF2Iters
+	m.KeyFormat = e.KeyFormat
+	m.Locked = e.Locked
+}
+
+// resolveUnknownRootProps settles root-dataset attributes that are still
+// unknown after a create whose root-dataset read failed (applied state must be
+// fully known). Each value follows from the pool.create request that just
+// succeeded, not from a guess: an omitted encryption means none, an encrypted
+// pool with no algorithm got AES-256-GCM (the default on 25.10 and the only
+// algorithm on 27.0+), the key format follows from whether a passphrase was
+// sent, and a new pool's key is loaded. pbkdf2iters has a release-dependent
+// default, so it stays null until the next refresh reads it. Configured values
+// are kept.
+func (m *PoolModel) resolveUnknownRootProps(sentPassphrase bool) {
+	if m.Deduplication.IsUnknown() {
+		m.Deduplication = types.StringNull()
+	}
+	if m.Checksum.IsUnknown() {
+		m.Checksum = types.StringNull()
+	}
+	if m.Encryption.IsUnknown() {
+		m.Encryption = types.BoolValue(false)
+	}
+	encrypted := m.Encryption.ValueBool()
+	if m.EncryptionAlgorithm.IsUnknown() {
+		m.EncryptionAlgorithm = types.StringNull()
+		if encrypted {
+			m.EncryptionAlgorithm = types.StringValue(defaultEncryptionAlgorithm)
+		}
+	}
+	if m.KeyFormat.IsUnknown() {
+		switch {
+		case !encrypted:
+			m.KeyFormat = types.StringNull()
+		case sentPassphrase:
+			m.KeyFormat = types.StringValue("PASSPHRASE")
+		default:
+			m.KeyFormat = types.StringValue("HEX")
+		}
+	}
+	if m.EncryptionPBKDF2Iters.IsUnknown() {
+		m.EncryptionPBKDF2Iters = types.Int64Null()
+	}
+	if m.Locked.IsUnknown() {
+		m.Locked = types.BoolValue(false)
+	}
 }
 
 // rootPropsToValues converts a root-dataset read into (deduplication, checksum)

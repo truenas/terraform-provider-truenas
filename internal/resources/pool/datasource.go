@@ -9,6 +9,7 @@ import (
 	"fmt"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/truenas/terraform-provider-truenas/internal/client"
 )
 
@@ -75,11 +76,23 @@ func (d *PoolDataSource) Read(ctx context.Context, req datasource.ReadRequest, r
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	// deduplication/checksum live on the pool's root dataset, not pool.query.
-	if raw, err := d.client.CallRead(ctx, "pool.dataset.get_instance", state.Name.ValueString()); err == nil {
+	// deduplication/checksum and encryption live on the pool's root dataset,
+	// not pool.query. Without that read they stay null, with a warning.
+	state.Encryption, state.Locked = types.BoolNull(), types.BoolNull()
+	state.EncryptionAlgorithm, state.KeyFormat = types.StringNull(), types.StringNull()
+	state.EncryptionPBKDF2Iters = types.Int64Null()
+	if raw, err := d.client.CallRead(ctx, "pool.dataset.get_instance", state.Name.ValueString()); err != nil {
+		resp.Diagnostics.AddWarning("Could not read pool root-dataset properties",
+			fmt.Sprintf("deduplication, checksum and encryption for pool %q could not be read: %v", state.Name.ValueString(), err))
+	} else {
 		var rp rootDatasetProps
-		if json.Unmarshal(raw, &rp) == nil {
+		if err := json.Unmarshal(raw, &rp); err != nil {
+			resp.Diagnostics.AddWarning("Could not parse pool root-dataset properties", err.Error())
+		} else {
 			state.Deduplication, state.Checksum = rootPropsToValues(&rp)
+			e := rp.encryptionValues()
+			state.Encryption, state.EncryptionAlgorithm, state.EncryptionPBKDF2Iters = e.Encryption, e.Algorithm, e.PBKDF2Iters
+			state.KeyFormat, state.Locked = e.KeyFormat, e.Locked
 		}
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)

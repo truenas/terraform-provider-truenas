@@ -69,3 +69,13 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: scripts/gen-release-sboms.sh "$TAG"
+      # GoReleaser reported success on v1.11.1 but left the release body
+      # empty, so check the published body against the notes file. Last, so a
+      # failure here does not stop the SBOM upload.
+      - name: Check release notes landed
+        env:
+          TAG: ${{ github.ref_name }}
+          NOTES: ${{ runner.temp }}/release-notes.md
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: scripts/check-release-notes.sh "$TAG" "$NOTES"

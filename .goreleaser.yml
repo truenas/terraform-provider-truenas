@@ -78,5 +78,8 @@ release:
     - glob: 'terraform-registry-manifest.json'
       name_template: '{{ .ProjectName }}_{{ .Version }}_manifest.json'
 
-changelog:
-  disable: true
+# No `changelog: disable: true` here. release.yml passes --release-notes with
+# the version's CHANGELOG.md section, and GoReleaser only reads that file
+# inside its changelog step. Disabling the step dropped the file, and v1.11.1
+# shipped with an empty release body. When --release-notes is given, the step
+# uses the file and does not build a notes list from git commits.
